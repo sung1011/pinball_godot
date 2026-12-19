@@ -1,0 +1,27 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/view/battle_controller.gd" id="1_ctrl"]
+[ext_resource type="PackedScene" path="res://scenes/world/arena_3d.tscn" id="2_arena"]
+[ext_resource type="Script" path="res://scripts/view/battle_vfx_3d.gd" id="3_vfx"]
+[ext_resource type="PackedScene" path="res://scenes/ui/battle_hud.tscn" id="4_hud"]
+[ext_resource type="Script" path="res://scripts/audio/sound_synth.gd" id="5_sfx"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_ctrl")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+current = true
+fov = 39.0
+far = 220.0
+
+[node name="Arena3D" parent="." instance=ExtResource("2_arena")]
+
+[node name="BattleVfx3D" type="Node3D" parent="."]
+script = ExtResource("3_vfx")
+
+[node name="KnightsRoot" type="Node3D" parent="."]
+
+[node name="BattleHud" parent="." instance=ExtResource("4_hud")]
+
+[node name="SoundSynth" type="Node" parent="."]
+script = ExtResource("5_sfx")

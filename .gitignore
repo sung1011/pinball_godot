@@ -1,0 +1,29 @@
+# Godot 4+ specific ignores
+.godot/
+
+# Godot-specific ignores
+*.translation
+
+# Imported textures and caches are regenerated locally by Godot
+*.import
+
+# Export builds
+build/
+exports/
+*.pck
+*.zip
+*.apk
+*.aab
+*.ipa
+*.dmg
+*.exe
+*.x86_64
+*.wasm
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.tmp
