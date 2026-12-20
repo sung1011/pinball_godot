@@ -1,4 +1,4 @@
-name: Godot 4.4 Headless Tests
+name: Godot 4.8 Headless Tests
 
 on:
   push:
@@ -13,13 +13,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Godot 4.4.1 Linux headless
+      - name: Download Godot 4.8 Linux headless
         run: |
-          curl -sSL -o godot.zip https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -sSL -o godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
           unzip -q godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.8-stable_linux.x86_64
 
       - name: Import project assets and run test suite
         run: |
-          /tmp/godot/Godot_v4.4.1-stable_linux.x86_64 --headless --path . --import
-          /tmp/godot/Godot_v4.4.1-stable_linux.x86_64 --headless --path . -s tests/run_tests.gd
+          /tmp/godot/Godot_v4.8-stable_linux.x86_64 --headless --path . --import
+          /tmp/godot/Godot_v4.8-stable_linux.x86_64 --headless --path . -s tests/run_tests.gd

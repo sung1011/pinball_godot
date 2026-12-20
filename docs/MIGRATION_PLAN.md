@@ -1,14 +1,14 @@
 # Pinball Godot — 2.5D / 3D 迁移与演进路线图
 
-本仓库是 [`sung1011/idea9_pinball`](https://github.com/sung1011/idea9_pinball)（骑士冲杀）的 **Godot 4.4 + GDScript · 2.5D/3D 完整重制版本（v1.0.0）**。
+本仓库是 [`sung1011/idea9_pinball`](https://github.com/sung1011/idea9_pinball)（骑士冲杀）的 **Godot 4.8 + GDScript · 2.5D/3D 完整重制版本（v1.0.0）**。
 
 设计原则：**逻辑确定性 100% 对齐原版，表现全面升级为 2.5D/3D 立体骑士锦标赛场**。
 
 ---
 
-## 1. 架构映射（Web PixiJS → Godot 4.4 2.5D/3D）
+## 1. 架构映射（Web PixiJS → Godot 4.8 2.5D/3D）
 
-| 层级 | `idea9_pinball` (TS / PixiJS) | `pinball_godot` (GDScript / Godot 4.4) | 说明 |
+| 层级 | `idea9_pinball` (TS / PixiJS) | `pinball_godot` (GDScript / Godot 4.8) | 说明 |
 | --- | --- | --- | --- |
 | 核心常量与坐标 | `src/core/constants.ts`, `arenaBounds.ts` | `scripts/core/constants.gd` | 逻辑平面 `(logic_x, logic_y)` → 3D 地面 `(x, 0, z)` |
 | 实体状态 | `src/core/ballBody.ts` | `scripts/core/knight_body.gd` | 纯 `RefCounted` 状态，支持 Boss 缩放与战马毛色染色 |
@@ -27,7 +27,7 @@
 ## 2. 分阶段迁移里程碑（全部完成 · v1.0.0）
 
 ### ✅ Phase 0 — 可玩 2v2 垂直切片（v0.1.0）
-- [x] Godot 4.4 工程骨架与自动化无头测试（`tests/run_tests.gd`）
+- [x] Godot 4.8 工程骨架与自动化无头测试（`tests/run_tests.gd`）
 - [x] 迁移 `hero_avatars`、`hero_standees`、`skill_icons` 全部美术资产
 - [x] 确定性物理核心、枪尖胶囊判定、非对称拼枪破势、三段战马步态
 - [x] 钩刺（`hook`）完整技能组与双玩法 2v2 闭环（八杀 + 圣坛）
@@ -66,5 +66,5 @@
 
 ## 3. 自动化验证状态
 
-- **测试套件**：`tests/run_tests.gd`（Godot 4.4.1 Headless）
+- **测试套件**：`tests/run_tests.gd`（Godot 4.8 Headless）
 - **当前结果**：**`Passed: 214 | Failed: 0`**（覆盖坐标映射、四大底盘、物理碰撞、战马步态、全 10 英雄技能与定制 3D 骨架、全 12 玩法、11 关 PvE 战役、局外养成持久化存档、联机确定性校验及 `main.tscn` 全场景实时切换）

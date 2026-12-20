@@ -1,6 +1,6 @@
 extends SceneTree
 
-## Automated headless verification suite for Pinball Godot (Godot 4.4).
+## Automated headless verification suite for Pinball Godot (Godot 4.8).
 ## Verifies core physics, combat, all 4 archetypes, all 10 hero kits, field entities,
 ## both 2v2 match modes, and live 3D BattleController hero switching.
 ## Run with: godot --headless --path . -s tests/run_tests.gd
@@ -21,7 +21,7 @@ func _assert(cond: bool, msg: String) -> void:
 
 
 func _initialize() -> void:
-	print("=== Pinball Godot 4.4 Headless Verification Suite (v1.0.0 Full Stack) ===")
+	print("=== Pinball Godot 4.8 Headless Verification Suite (v1.0.0 Full Stack) ===")
 	_test_coordinates()
 	_test_archetypes_and_catalog()
 	_test_combat_damage_formulas()
