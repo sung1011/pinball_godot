@@ -1,5 +1,5 @@
 class_name HookCaster
-extends RefCounted
+extends HeroCaster
 
 ## Full Hook (钩刺) hero skill kit:
 ## 1: 钩矛 (Hook Pull / Yank)
@@ -8,30 +8,10 @@ extends RefCounted
 ## 4: 蓄势 (Heavy Brake & Slingshot Launch)
 ## 5: 无畏冲锋 (3-Step Stomp + Unstoppable Imperial Lance Charge)
 
-const TIME_EPS: float = 1e-6
-const TOUCH_PAD: float = 0.12
-
-var aiming_slot: int = 0 # 0 = none, 1..5
-var cds: Array[float] = [0.0, 0.0, 0.0, 0.0]
-
-# Active effect state dictionary:
-# kind = "windup" | "stab" | "dash" | "ult_back" | "ult_charge"
-var effect: Dictionary = {}
-var yank: Dictionary = {}
-
-# Skill 4 (蓄势) state
-var brake_armed: bool = false
-var brake_remain: float = 0.0
-var brake_elapsed: float = 0.0
-var brake_max: float = PinballConstants.HOOK_BRAKE_TIME
-
 var _pull_origin: Vector2 = Vector2.ZERO
-var _pending_hits: Array[Dictionary] = []
-var _fx_events: Array[Dictionary] = []
 
-# Skill input buffer (0.14s) so key presses just before recovery aren't dropped.
-var _buffered_slot: int = 0
-var _buffer_remain: float = 0.0
+func _init() -> void:
+	hero_id = "hook"
 
 
 static func skill_meta() -> Array[Dictionary]:
@@ -137,7 +117,16 @@ func get_windup_info() -> Dictionary:
 
 
 ## Returns aiming shape & optional locked target for 3D telegraph rendering.
-func get_aim_preview(body: KnightBody, roster: Array[KnightBody], aim_dir: Vector2, pillars_on: bool, posts_on: bool) -> Dictionary:
+func get_aim_preview(
+	body: KnightBody,
+	roster: Array[KnightBody],
+	aim_dir: Vector2,
+	pillars_on: bool,
+	posts_on: bool,
+	_pointer_pos: Vector2 = Vector2.ZERO,
+	_has_pointer: bool = false,
+	_fields: ArenaFields = null
+) -> Dictionary:
 	if aiming_slot == 0 or not body.in_play:
 		return {}
 	var dir := aim_dir.normalized() if aim_dir.length_squared() >= PinballConstants.EPS else CombatDamage.spear_aim_dir(body)
@@ -227,7 +216,8 @@ func handle_input(
 	sample: Dictionary,
 	roster: Array[KnightBody],
 	pillars_on: bool,
-	posts_on: bool
+	posts_on: bool,
+	_fields: ArenaFields = null
 ) -> void:
 	if not body.in_play or body.skills_blocked():
 		aiming_slot = 0
@@ -726,7 +716,8 @@ func tick(
 	dt: float,
 	roster: Array[KnightBody],
 	pillars_on: bool,
-	posts_on: bool
+	posts_on: bool,
+	_fields: ArenaFields = null
 ) -> Array[Dictionary]:
 	var step := maxf(0.0, dt)
 	if _buffer_remain > 0.0:
@@ -860,7 +851,8 @@ func after_physics(
 	body: KnightBody,
 	dt: float,
 	roster: Array[KnightBody],
-	wall_hit: bool
+	wall_hit: bool,
+	_fields: ArenaFields = null
 ) -> Array[Dictionary]:
 	var step := maxf(0.0, dt)
 	if not body.in_play:
@@ -1075,3 +1067,31 @@ func _sync_body_state(body: KnightBody) -> void:
 	else:
 		body.active_skill_state = ""
 		body.active_skill_progress = 0.0
+
+
+func bot_choose_skill(
+	body: KnightBody,
+	enemy: KnightBody,
+	_ally: KnightBody,
+	_roster: Array[KnightBody],
+	pillars_on: bool,
+	posts_on: bool,
+	_fields: ArenaFields,
+	rng: RandomNumberGenerator
+) -> Dictionary:
+	if enemy == null:
+		return {}
+	var e_vec := enemy.pos - body.pos
+	var e_dist := e_vec.length()
+	var e_dir := e_vec.normalized() if e_dist > PinballConstants.EPS else body.facing
+	if body.ult_energy >= PinballConstants.HOOK_ULT_COST and e_dist <= 15.0 and rng.randf() < 0.72:
+		return {"slot": 5, "dir": e_dir, "pointer_pos": enemy.pos}
+	if cds[1] <= 0.0 and e_dist <= PinballConstants.HOOK_STAB_RANGE + 0.85:
+		return {"slot": 2, "dir": e_dir, "pointer_pos": enemy.pos}
+	if cds[0] <= 0.0 and e_dist >= 2.8 and e_dist <= PinballConstants.HOOK_PULL_RANGE - 0.6 and not ArenaPhysics.segment_blocked(body.pos, enemy.pos, pillars_on, posts_on):
+		return {"slot": 1, "dir": e_dir, "pointer_pos": enemy.pos}
+	if cds[2] <= 0.0 and e_dist >= 2.4 and e_dist <= PinballConstants.HOOK_SHOVE_DASH_DIST + 0.8 and rng.randf() < 0.68:
+		return {"slot": 3, "dir": e_dir, "pointer_pos": enemy.pos}
+	if cds[3] <= 0.0 and not brake_armed and e_dist >= 5.2 and e_dist <= 13.0 and rng.randf() < 0.45:
+		return {"slot": 4, "dir": e_dir, "pointer_pos": enemy.pos}
+	return {}

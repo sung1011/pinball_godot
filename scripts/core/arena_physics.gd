@@ -134,6 +134,8 @@ static func resolve_stall_inner(body: KnightBody, fence: Dictionary) -> bool:
 
 static func resolve_arena_obstacles(body: KnightBody, pillars_enabled: bool, posts_enabled: bool) -> bool:
 	var hit := resolve_arena_wall(body)
+	if body.airborne_height > 0.1:
+		return hit
 	if pillars_enabled:
 		if resolve_pillar_wall(body, PinballConstants.LEFT_PILLAR):
 			hit = true
@@ -175,6 +177,10 @@ static func segment_blocked(p0: Vector2, p1: Vector2, pillars_enabled: bool, pos
 
 static func resolve_ball_ball(a: KnightBody, b: KnightBody) -> Dictionary:
 	if a.hook_yank_remain > 0.0 or b.hook_yank_remain > 0.0:
+		return {}
+	if a.phasing_remain > 0.0 or b.phasing_remain > 0.0:
+		return {}
+	if a.airborne_height > 0.1 or b.airborne_height > 0.1:
 		return {}
 	var delta := b.pos - a.pos
 	var dist := delta.length()
@@ -292,14 +298,62 @@ static func default_stalls() -> Array[Dictionary]:
 	]
 
 
+static func resolve_rounded_rect_outer(
+	body: KnightBody,
+	min_x: float,
+	max_x: float,
+	min_y: float,
+	max_y: float,
+	corner_r: float
+) -> bool:
+	var cr := minf(corner_r, minf((max_x - min_x) * 0.45, (max_y - min_y) * 0.45))
+	var ix0 := min_x + cr
+	var ix1 := max_x - cr
+	var iy0 := min_y + cr
+	var iy1 := max_y - cr
+	var closest := Vector2(clampf(body.pos.x, ix0, ix1), clampf(body.pos.y, iy0, iy1))
+	var delta := body.pos - closest
+	var dist := delta.length()
+	var min_d := cr + body.radius
+	if dist >= min_d:
+		return false
+	var normal := Vector2.UP
+	if dist > PinballConstants.EPS:
+		normal = delta / dist
+	else:
+		# Inside inner rect: push toward nearest edge
+		var dl := absf(body.pos.x - min_x)
+		var dr := absf(max_x - body.pos.x)
+		var dt := absf(body.pos.y - min_y)
+		var db := absf(max_y - body.pos.y)
+		var m := minf(minf(dl, dr), minf(dt, db))
+		if m == dt:
+			normal = Vector2.UP
+			closest = Vector2(clampf(body.pos.x, ix0, ix1), iy0)
+		elif m == db:
+			normal = Vector2.DOWN
+			closest = Vector2(clampf(body.pos.x, ix0, ix1), iy1)
+		elif m == dl:
+			normal = Vector2.LEFT
+			closest = Vector2(ix0, clampf(body.pos.y, iy0, iy1))
+		else:
+			normal = Vector2.RIGHT
+			closest = Vector2(ix1, clampf(body.pos.y, iy0, iy1))
+	body.pos = closest + normal * min_d
+	return bounce_along_inward_normal(body, normal)
+
+
 ## Advances all knights one physics frame.
-## opts keys: pillars_enabled (bool), posts_enabled (bool), stalls (Array[Dictionary]), altar_bell (Dictionary or empty).
+## opts keys: pillars_enabled (bool), posts_enabled (bool), polo_obstacles (bool), rally_obstacles (bool), stalls (Array[Dictionary]), altar_bell (Dictionary or empty).
 static func step_physics(bodies: Array[KnightBody], dt: float, opts: Dictionary = {}) -> Dictionary:
 	var step_dt := clampf(dt, 0.0, MAX_DT)
 	var pillars_enabled: bool = opts.get("pillars_enabled", false)
 	var posts_enabled: bool = opts.get("posts_enabled", false)
+	var polo_obstacles: bool = opts.get("polo_obstacles", false)
+	var rally_obstacles: bool = opts.get("rally_obstacles", false)
 	var stalls: Array = opts.get("stalls", [])
 	var altar_bell: Dictionary = opts.get("altar_bell", {})
+	var fields: ArenaFields = opts.get("fields", null)
 
 	var live: Array[KnightBody] = []
 	for b in bodies:
@@ -312,10 +366,28 @@ static func step_physics(bodies: Array[KnightBody], dt: float, opts: Dictionary 
 	var wall_hit_ids: Dictionary = {}
 	var bell_ram_ids: Array[int] = []
 	var pending_contacts: Array[Dictionary] = []
+	var hits: Array[Dictionary] = []
 
 	for _iter in range(COLLISION_ITERS):
 		for b in live:
 			var blocked := resolve_arena_obstacles(b, pillars_enabled, posts_enabled)
+			if polo_obstacles and b.airborne_height <= 0.1:
+				for gp in RoyalPoloMode.get_goal_posts():
+					if resolve_round_post_wall(b, gp, RoyalPoloMode.POST_RADIUS):
+						blocked = true
+				for obs in RoyalPoloMode.get_field_obstacles():
+					if resolve_round_post_wall(b, obs["pos"], float(obs["radius"])):
+						blocked = true
+			if rally_obstacles and b.airborne_height <= 0.15:
+				if resolve_rounded_rect_outer(
+					b,
+					IronRallyMode.ISLAND_MIN_X,
+					IronRallyMode.ISLAND_MAX_X,
+					IronRallyMode.ISLAND_MIN_Y,
+					IronRallyMode.ISLAND_MAX_Y,
+					IronRallyMode.ISLAND_CORNER_R
+				):
+					blocked = true
 			if not altar_bell.is_empty():
 				var bell_pos: Vector2 = altar_bell["pos"]
 				var bell_rad: float = altar_bell["radius"]
@@ -341,6 +413,9 @@ static func step_physics(bodies: Array[KnightBody], dt: float, opts: Dictionary 
 				collided_ids[b.id] = true
 				wall_hit_ids[b.id] = true
 
+		if fields != null:
+			hits.append_array(fields.resolve_physics_obstacles(live, step_dt / float(COLLISION_ITERS)))
+
 		for i in range(live.size()):
 			for j in range(i + 1, live.size()):
 				var a := live[i]
@@ -363,7 +438,6 @@ static func step_physics(bodies: Array[KnightBody], dt: float, opts: Dictionary 
 					"net_forward_b": contact["net_forward_b"],
 				})
 
-	var hits: Array[Dictionary] = []
 	for c in pending_contacts:
 		hits.append_array(CombatDamage.apply_collision_combat(
 			c["a"],
@@ -372,7 +446,8 @@ static func step_physics(bodies: Array[KnightBody], dt: float, opts: Dictionary 
 			c["rel_speed"],
 			c["net_forward_a"],
 			c["net_forward_b"],
-			false
+			false,
+			bodies
 		))
 
 	# Mid-range spear reach pass for pairs that did not collide body-to-body this frame.
@@ -383,7 +458,7 @@ static func step_physics(bodies: Array[KnightBody], dt: float, opts: Dictionary 
 			var key := "%d:%d" % [mini(a.id, b.id), maxi(a.id, b.id)]
 			if seen_pairs.has(key):
 				continue
-			hits.append_array(CombatDamage.apply_spear_reach_combat(a, b))
+			hits.append_array(CombatDamage.apply_spear_reach_combat(a, b, bodies))
 
 	for b in live:
 		_apply_friction_and_facing(b, step_dt)
@@ -393,6 +468,23 @@ static func step_physics(bodies: Array[KnightBody], dt: float, opts: Dictionary 
 			b.open_fine_tune()
 			if wall_hit_ids.has(b.id):
 				b.wall_rebound_ready = true
+				# Prism passive: bouncing off walls builds star-prism stacks!
+				if b.hero_id == "prism":
+					b.add_prism_stack()
+				# Ring 2 (斥波): knocking enemy into wall triggers 16 wall-slam bonus damage!
+				if b.wall_slam_remain > 0.0 and b.wall_slam_owner_id >= 0:
+					var slam_owner: KnightBody = null
+					for cand in bodies:
+						if cand.id == b.wall_slam_owner_id:
+							slam_owner = cand
+							break
+					b.wall_slam_remain = 0.0
+					b.wall_slam_owner_id = -1
+					if slam_owner != null:
+						var wh := CombatDamage.apply_skill_damage(b, slam_owner, 16.0, false, bodies)
+						if not wh.is_empty():
+							wh["tag"] = "斥波撞壁!"
+							hits.append(wh)
 
 	return {
 		"hits": hits,

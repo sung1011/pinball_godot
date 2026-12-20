@@ -2,8 +2,8 @@ class_name BattleController
 extends Node3D
 
 ## Main battle scene orchestrator:
-## Bridges PC mouse/keyboard input, Camera3D, MatchSession, Arena3D, Knight3D rigs,
-## BattleVfx3D, BattleHud, and procedural SoundSynth.
+## Bridges PC mouse/keyboard input, Camera3D, MatchSession (all 10 heroes), Arena3D,
+## Knight3D rigs, BattleVfx3D, BattleHud (with 10-hero roster picker), and SoundSynth.
 
 const KNIGHT_SCENE := preload("res://scenes/world/knight_3d.tscn")
 
@@ -15,13 +15,16 @@ const KNIGHT_SCENE := preload("res://scenes/world/knight_3d.tscn")
 @onready var sfx: SoundSynth = $SoundSynth
 
 var session: MatchSession
+var meta: MetaProgression
+var net_sync: NetSync
 var _knight_views: Dictionary = {} # body_id -> Knight3D
 
+var _camera_mode: int = 0 # 0: 2.5D全景, 1: 2.5D跟随, 2: 俯视
 var _angled_camera: bool = true
+var _cam_follow_pos: Vector2 = PinballConstants.CONTROL_CENTER
 var _shake_remain: float = 0.0
 var _shake_intensity: float = 0.0
 
-# Queued one-shot player inputs consumed on next physics tick
 var _pending_skill_press: int = 0
 var _pending_confirm: bool = false
 var _pending_cancel: bool = false
@@ -31,13 +34,20 @@ var _pointer_logic: Vector2 = PinballConstants.CONTROL_CENTER
 
 
 func _ready() -> void:
-	session = MatchSession.new(PinballConstants.MODE_EIGHT_KILL)
+	meta = MetaProgression.new()
+	meta.load_from_disk()
+	net_sync = NetSync.new()
+	session = MatchSession.new(PinballConstants.MODE_EIGHT_KILL, 0, "hook", meta)
+	_cam_follow_pos = session.player_body.pos
 	_spawn_knight_views()
 	_connect_hud()
-	_apply_camera_transform(Vector3.ZERO)
-	hud.set_camera_label(_angled_camera)
+	if hud.meta_modals != null:
+		hud.meta_modals.bind_meta(meta, session.player_hero_id)
+	_apply_camera_transform(Vector3.ZERO, 0.0)
+	hud.refresh_hero_ui(session.player_hero_id)
+	_sync_camera_label()
 	hud.set_mute_label(sfx.muted)
-	hud.push_toast("欢迎来到骑士冲杀 2.5D！鼠标引导冲锋，1-4 技能 / 5(空格) 必杀", BattleHud.GOLD)
+	hud.push_toast("骑士冲杀 2.5D v1.0 已就绪！C 英雄 · M 玩法 · P 战役 · U 养成 · T 触控 · V 镜头", BattleHud.GOLD)
 
 
 func _spawn_knight_views() -> void:
@@ -59,7 +69,9 @@ func _connect_hud() -> void:
 	hud.cancel_clicked.connect(func() -> void:
 		_pending_cancel = true
 	)
-	hud.mode_toggle_requested.connect(_toggle_mode)
+	hud.hero_selected.connect(_select_hero)
+	hud.mode_selected.connect(_select_mode)
+	hud.mode_toggle_requested.connect(func() -> void: hud.toggle_mode_picker())
 	hud.camera_toggle_requested.connect(_toggle_camera)
 	hud.restart_requested.connect(_restart_match)
 	hud.mute_toggled.connect(func() -> void:
@@ -69,11 +81,75 @@ func _connect_hud() -> void:
 	hud.skip_countdown_requested.connect(func() -> void:
 		session.skip_countdown()
 	)
+	if hud.meta_modals != null:
+		hud.meta_modals.pve_chapter_selected.connect(_select_pve_chapter)
+		hud.meta_modals.meta_updated.connect(_on_meta_updated)
+
+
+func _select_hero(hero_id: String) -> void:
+	vfx.clear_all()
+	session.set_player_hero(hero_id, true)
+	_spawn_knight_views()
+	hud.refresh_hero_ui(session.player_hero_id)
+	if hud.meta_modals != null:
+		hud.meta_modals.bind_meta(meta, session.player_hero_id)
+	_pending_skill_press = 0
+	_pending_confirm = false
+	_pending_cancel = false
+	var info := HeroCatalog.get_hero_info(session.player_hero_id)
+	var arch := HeroCatalog.get_archetype(session.player_hero_id)
+	hud.push_toast("已切换英雄：%s [%s]" % [info["title"], arch["label"]], BattleHud.GOLD)
+
+
+func _select_mode(mode_id: String) -> void:
+	vfx.clear_all()
+	session.set_mode(mode_id)
+	_cam_follow_pos = session.player_body.pos
+	_spawn_knight_views()
+	hud.refresh_hero_ui(session.player_hero_id)
+	_pending_skill_press = 0
+	_pending_confirm = false
+	_pending_cancel = false
+	var minfo := ModeCatalog.get_mode_info(session.mode)
+	hud.push_toast("已切换玩法：%s（%s）" % [minfo["name"], minfo["short_rule"]], BattleHud.GOLD)
+
+
+func _select_pve_chapter(chapter_id: String) -> void:
+	_select_mode(chapter_id)
+
+
+func _on_meta_updated(toast_msg: String) -> void:
+	sfx.play("potion", -6.0, 0.05)
+	if session.phase == PinballConstants.PHASE_COUNTDOWN:
+		vfx.clear_all()
+		session.restart()
+		_spawn_knight_views()
+		hud.push_toast(toast_msg + "（属性与外观已实时生效！）", BattleHud.GOLD)
+	else:
+		hud.push_toast(toast_msg + "（重开或下局即刻生效）", BattleHud.GOLD)
+
+
+func _cycle_hero(dir: int) -> void:
+	var next_id := session.cycle_player_hero(dir)
+	vfx.clear_all()
+	_spawn_knight_views()
+	hud.refresh_hero_ui(next_id)
+	if hud.meta_modals != null:
+		hud.meta_modals.bind_meta(meta, next_id)
+	_pending_skill_press = 0
+	_pending_confirm = false
+	_pending_cancel = false
+	var info := HeroCatalog.get_hero_info(next_id)
+	var arch := HeroCatalog.get_archetype(next_id)
+	hud.push_toast("快速换将：%s [%s]" % [info["title"], arch["label"]], BattleHud.GOLD)
 
 
 func _restart_match() -> void:
 	vfx.clear_all()
 	session.restart()
+	_cam_follow_pos = session.player_body.pos
+	_spawn_knight_views()
+	hud.refresh_hero_ui(session.player_hero_id)
 	_pending_skill_press = 0
 	_pending_confirm = false
 	_pending_cancel = false
@@ -86,27 +162,48 @@ func _toggle_mode() -> void:
 		if session.mode == PinballConstants.MODE_EIGHT_KILL
 		else PinballConstants.MODE_EIGHT_KILL
 	)
-	vfx.clear_all()
-	session.restart(next_mode)
-	hud.push_toast(
-		"已切换玩法：圣坛（占点拔河）" if next_mode == PinballConstants.MODE_CONTROL_POINT else "已切换玩法：八杀（先达8杀）",
-		BattleHud.GOLD
-	)
+	_select_mode(next_mode)
+
+
+func _sync_camera_label() -> void:
+	var labels: Array[String] = ["2.5D全景", "2.5D跟随", "俯视"]
+	hud.set_camera_mode_label(labels[_camera_mode % labels.size()])
 
 
 func _toggle_camera() -> void:
-	_angled_camera = not _angled_camera
-	hud.set_camera_label(_angled_camera)
+	_camera_mode = (_camera_mode + 1) % 3
+	_angled_camera = _camera_mode != 2
+	_sync_camera_label()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key_ev: InputEventKey = event
+		if key_ev.keycode == KEY_C or key_ev.keycode == KEY_TAB:
+			hud.toggle_hero_picker()
+			return
+		if key_ev.keycode == KEY_BRACKETLEFT:
+			_cycle_hero(-1)
+			return
+		if key_ev.keycode == KEY_BRACKETRIGHT:
+			_cycle_hero(1)
+			return
 		if key_ev.is_action_pressed("restart_match"):
 			_restart_match()
 			return
 		if key_ev.keycode == KEY_M:
-			_toggle_mode()
+			hud.toggle_mode_picker()
+			return
+		if key_ev.keycode == KEY_P:
+			hud.toggle_pve_modal()
+			return
+		if key_ev.keycode == KEY_U:
+			hud.toggle_meta_modal()
+			return
+		if key_ev.keycode == KEY_T:
+			if hud.meta_modals != null:
+				var on := hud.meta_modals.toggle_touch_joystick()
+				hud.push_toast("虚拟触控摇杆：%s" % ("已开启（左下拖拽瞄准）" if on else "已关闭"), BattleHud.GOLD)
 			return
 		if key_ev.keycode == KEY_V:
 			_toggle_camera()
@@ -116,7 +213,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if key_ev.is_action_pressed("cancel_action"):
 			if hud.is_modal_open():
-				hud.toggle_help()
+				hud.close_modals()
 			elif session.phase == PinballConstants.PHASE_COUNTDOWN:
 				session.skip_countdown()
 			else:
@@ -171,7 +268,12 @@ func _physics_process(delta: float) -> void:
 	_update_pointer_from_mouse()
 	var aim_vec := Vector2.ZERO
 	var has_aim := false
-	if _pointer_valid and session.player_body.in_play:
+	if hud.meta_modals != null and hud.meta_modals.touch_enabled and hud.meta_modals.touch_aim_active and session.player_body.in_play:
+		aim_vec = hud.meta_modals.touch_aim_dir
+		has_aim = true
+		_pointer_logic = session.player_body.pos + aim_vec * 6.0
+		_pointer_valid = true
+	elif _pointer_valid and session.player_body.in_play:
 		var delta_vec := _pointer_logic - session.player_body.pos
 		if delta_vec.length_squared() > 0.04:
 			aim_vec = delta_vec.normalized()
@@ -180,6 +282,8 @@ func _physics_process(delta: float) -> void:
 	var sample := {
 		"has_aim": has_aim,
 		"aim": aim_vec,
+		"has_pointer": _pointer_valid,
+		"pointer_pos": _pointer_logic,
 		"skill_press": _pending_skill_press,
 		"confirm_release": _pending_confirm,
 		"cancel_aim": _pending_cancel,
@@ -200,7 +304,7 @@ func _process(delta: float) -> void:
 			view.sync_from_body(body, delta)
 
 	var aim_dir := (_pointer_logic - session.player_body.pos).normalized() if (_pointer_valid and _pointer_logic.distance_squared_to(session.player_body.pos) > 0.04) else CombatDamage.spear_aim_dir(session.player_body)
-	var preview := session.get_player_aim_preview(aim_dir)
+	var preview := session.get_player_aim_preview(aim_dir, _pointer_logic, _pointer_valid)
 	vfx.update_aim_telegraph(session.player_body, preview, _pointer_valid, _pointer_logic)
 	vfx.update_active_chains(session)
 	vfx.tick(session, delta)
@@ -222,15 +326,26 @@ func _update_camera_shake(dt: float) -> void:
 		offset = Vector3(randf_range(-mag, mag), randf_range(-mag * 0.5, mag * 0.5), randf_range(-mag, mag))
 		if _shake_remain <= 0.0:
 			_shake_intensity = 0.0
-	_apply_camera_transform(offset)
+	_apply_camera_transform(offset, dt)
 
 
-func _apply_camera_transform(shake_offset: Vector3) -> void:
+func _apply_camera_transform(shake_offset: Vector3, dt: float = 0.0) -> void:
 	if camera == null:
 		return
 	var cx := PinballConstants.MAP_WIDTH * 0.5
 	var cz := PinballConstants.MAP_HEIGHT * 0.5
-	if _angled_camera:
+	if _camera_mode == 1 and session != null and session.player_body != null:
+		var target := session.player_body.pos
+		if dt > 0.0:
+			_cam_follow_pos = _cam_follow_pos.lerp(target, clampf(dt * 7.5, 0.0, 1.0))
+		else:
+			_cam_follow_pos = target
+		var fx := clampf(_cam_follow_pos.x, 12.0, PinballConstants.MAP_WIDTH - 12.0)
+		var fz := clampf(_cam_follow_pos.y, 5.5, PinballConstants.MAP_HEIGHT - 5.5)
+		camera.fov = 39.0
+		camera.position = Vector3(fx, 18.2, fz + 13.0) + shake_offset
+		camera.look_at(Vector3(fx, 0.0, fz + 0.4), Vector3.UP)
+	elif _camera_mode == 0:
 		camera.fov = 39.0
 		camera.position = Vector3(cx, 25.0, cz + 17.8) + shake_offset
 		camera.look_at(Vector3(cx, 0.0, cz + 0.6), Vector3.UP)
@@ -261,7 +376,7 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 					hud.spawn_float_text(wp, "破势! -%d" % int(round(dmg)), Color(1.0, 0.90, 0.24), true)
 				elif dmg > 0.5:
 					sfx.play("lance_hit", -7.0)
-					if crit:
+					if crit or dmg >= 35.0:
 						_add_shake(0.24, 0.16)
 					var txt := "%s -%d" % [tag, int(round(dmg))] if not tag.is_empty() else "-%d" % int(round(dmg))
 					var col := Color(1.0, 0.85, 0.22) if (crit or not tag.is_empty()) else Color(1.0, 0.42, 0.24)
@@ -269,6 +384,17 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 				elif absorbed > 0.5:
 					sfx.play("lance_hit", -9.0)
 					hud.spawn_float_text(wp, "护盾 -%d" % int(round(absorbed)), Color(0.36, 0.90, 1.0), false)
+			"heal_pulse":
+				sfx.play("potion", -8.0, 0.05)
+				var amt: float = float(ev.get("amount", 0.0))
+				if amt > 0.5:
+					hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.1), "+%d" % int(round(amt)), Color(0.30, 0.96, 0.50), false)
+			"ring_pulse":
+				sfx.play("shove_slam", -9.0, 0.08)
+			"skill_beam", "skill_cone":
+				sfx.play("stab", -8.0, 0.08)
+			"gale_catch":
+				sfx.play("potion", -7.0, 0.05)
 			"wall_hit":
 				if float(ev.get("speed", 0.0)) > 4.2:
 					sfx.play("wall_hit", -11.0)
@@ -313,9 +439,124 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 			"knockout":
 				sfx.play("knockout", -4.0, 0.03)
 				_add_shake(0.38, 0.24)
-				var accent := BattleHud.RED_COL if ev["killer_team"] == "red" else BattleHud.BLUE_COL
+				var accent := ModeCatalog.team_color(ev.get("killer_team", "red"))
 				var extra := "（终结金冠赏金!）" if ev.get("shutdown", false) else ""
 				hud.push_toast("%s 击破了 %s！%s" % [ev["killer_label"], ev["victim_label"], extra], accent)
+			"roster_rebuilt":
+				_spawn_knight_views()
+				hud.refresh_hero_ui(session.player_hero_id)
+			"kof_relay":
+				sfx.play("gates_open", -4.0, 0.04)
+				hud.push_toast(ev.get("banner", "下一位骑士登场！"), BattleHud.GOLD)
+			"pit_ko":
+				sfx.play("knockout", -3.0, 0.04)
+				_add_shake(0.42, 0.26)
+				hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.3), "熔坑绝杀!", Color(1.0, 0.42, 0.14), true)
+				hud.push_toast("🔥 %s 跌入烈焰熔坑，地形绝杀！" % ev.get("victim_label", ""), Color(1.0, 0.42, 0.14))
+			"brawl_orb":
+				sfx.play("potion", -6.0, 0.05)
+				var is_mega: bool = ev.get("orb_kind", "spark") == "mega"
+				var wp := PinballConstants.logic_to_world(ev["pos"], 2.1)
+				hud.spawn_float_text(wp, "战意金球 +%d%%必杀" % int(round(float(ev.get("ult_add", 0.0)))), Color(1.0, 0.88, 0.24), is_mega)
+			"polo_shot":
+				sfx.play("shove_slam", -6.0, 0.06)
+				_add_shake(0.22, 0.14)
+				hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.0), "重炮抽射!", Color(1.0, 0.78, 0.20), false)
+			"polo_goal":
+				sfx.play("bell_gong", -2.0, 0.02)
+				_add_shake(0.48, 0.30)
+				var gteam: String = ev.get("scoring_team", "red")
+				var gcol := ModeCatalog.team_color(gteam)
+				var og := "（乌龙球）" if ev.get("own_goal", false) else ""
+				hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.5), "GOAL! 破门!", Color(1.0, 0.92, 0.28), true)
+				hud.push_toast("⚽ %s 破门得分%s！当前 %d : %d" % [
+					ev.get("scorer_label", ""), og, int(ev.get("red_goals", 0)), int(ev.get("blue_goals", 0))
+				], gcol)
+			"bomb_ignite":
+				sfx.play("ult_stomp", -5.0, 0.04)
+				hud.push_toast("🔥 炙弹引燃！%s 持有炸弹！" % ev.get("label", ""), Color(1.0, 0.45, 0.12))
+			"bomb_pass":
+				sfx.play("brake_launch", -5.0, 0.05)
+				var clutch: bool = ev.get("clutch", false)
+				if clutch:
+					hud.spawn_float_text(PinballConstants.logic_to_world(ev["p1"], 2.3), "绝杀传弹!", Color(1.0, 0.92, 0.24), true)
+					hud.push_toast("⚡ %s 压哨甩锅给 %s！(+15必杀)" % [ev.get("from_label", ""), ev.get("to_label", "")], BattleHud.GOLD)
+				else:
+					hud.spawn_float_text(PinballConstants.logic_to_world(ev["p1"], 2.1), "传弹!", Color(1.0, 0.52, 0.14), false)
+			"bomb_explode":
+				sfx.play("knockout", -2.0, 0.02)
+				_add_shake(0.50, 0.32)
+				hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.4), "BOOM! 淘汰!", Color(1.0, 0.24, 0.10), true)
+				hud.push_toast("💥 %s 炙弹引爆出局（第 %d 名）！" % [ev.get("victim_label", ""), int(ev.get("rank", 8))], Color(1.0, 0.32, 0.12))
+			"ring_score":
+				sfx.play("potion", -5.0, 0.06)
+				var bull: bool = ev.get("bullseye", false)
+				hud.spawn_float_text(
+					PinballConstants.logic_to_world(ev["pos"], 2.2),
+					ev.get("tag", "+100"),
+					Color(1.0, 0.92, 0.26) if bull else Color(0.32, 0.96, 0.84),
+					bull
+				)
+			"ring_finale":
+				sfx.play("bell_gong", -3.0, 0.02)
+				hud.push_toast("★ 最后 25 秒金环狂潮！场上同时刷新 6 枚金环！", BattleHud.GOLD)
+			"bounty_claim":
+				sfx.play("potion", -4.0, 0.04)
+				var g: int = int(ev.get("gold", 100))
+				var crown: bool = ev.get("crown_slay", false)
+				hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.3), "+%d金!" % g, Color(1.0, 0.90, 0.24), crown)
+				if crown:
+					hud.push_toast("👑 %s 斩落金冠霸主 %s，独揽 +%d 赏金！" % [ev.get("killer_label", ""), ev.get("victim_label", ""), g], BattleHud.GOLD)
+			"royale_crate_break":
+				sfx.play("shove_slam", -7.0, 0.06)
+			"royale_perk":
+				sfx.play("potion", -5.0, 0.05)
+				if int(ev.get("unit_id", -1)) == session.player_body.id:
+					hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.2), "词条：%s" % ev.get("perk_name", ""), Color(0.32, 0.94, 1.0), true)
+					hud.push_toast("✨ 获得吃鸡词条【%s】(%s)" % [ev.get("perk_name", ""), ev.get("perk_desc", "")], Color(0.32, 0.94, 1.0))
+			"royale_airdrop":
+				sfx.play("bell_gong", -3.0, 0.02)
+				hud.push_toast("📦 传说空投补给已落入安全区中央！", BattleHud.GOLD)
+			"royale_elim":
+				sfx.play("knockout", -4.0, 0.03)
+				hud.push_toast("☠ %s 已被淘汰（第 %d 名）！" % [ev.get("victim_label", ""), int(ev.get("rank", 8))], Color(1.0, 0.36, 0.16))
+			"rally_pad":
+				if int(ev.get("unit_id", -1)) == session.player_body.id:
+					sfx.play("brake_launch", -6.0, 0.05)
+					hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.0), "顺风提速!", Color(0.24, 0.96, 0.88), false)
+			"rally_lava":
+				sfx.play("ult_stomp", -6.0, 0.04)
+			"rally_lap":
+				if int(ev.get("unit_id", -1)) == session.player_body.id:
+					sfx.play("bell_gong", -4.0, 0.02)
+					hud.push_toast("🏁 进入第 %d / %d 圈！" % [int(ev.get("lap", 2)), IronRallyMode.TARGET_LAPS], BattleHud.GOLD)
+			"rally_finish":
+				sfx.play("bell_gong", -2.0, 0.02)
+				hud.push_toast("🏆 %s 冲过终点线夺得铁蹄狂飙冠军！" % ev.get("label", ""), BattleHud.GOLD)
+			"pinball_score":
+				var big: bool = ev.get("big", false)
+				if int(ev.get("unit_id", -1)) == session.player_body.id or big:
+					sfx.play("bell_gong" if big else "potion", -5.0 if big else -9.0, 0.08)
+					hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.1), ev.get("tag", "+150"), Color(1.0, 0.92, 0.26) if big else Color(0.36, 0.92, 1.0), big)
+			"pinball_fever":
+				sfx.play("bell_gong", -2.0, 0.02)
+				_add_shake(0.35, 0.22)
+				hud.push_toast("🔥 FEVER 狂热模式开启（10 秒双倍积分 + 圣箱解锁）！", BattleHud.GOLD)
+			"boss_enrage":
+				sfx.play("bell_gong", -2.0, 0.02)
+				_add_shake(0.50, 0.34)
+				hud.push_toast("🔥 首领【%s】进入狂暴二阶段！护盾+高频范围轰击！" % ev.get("boss_name", "首领"), Color(1.0, 0.30, 0.14))
+			"boss_strike":
+				sfx.play("shove_slam", -3.0, 0.04)
+				_add_shake(0.36, 0.22)
+			"pve_target_break":
+				sfx.play("potion", -4.0, 0.04)
+				_add_shake(0.24, 0.16)
+				hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.3), "+55HP +30%必杀", Color(0.32, 0.96, 0.56), true)
+				hud.push_toast("✨ 摧毁【%s】！恢复生命并充能必杀！" % ev.get("label", "目标"), BattleHud.GOLD)
+			"pve_banner":
+				sfx.play("bell_gong", -4.0, 0.02)
+				hud.push_toast(str(ev.get("text", "")), BattleHud.GOLD)
 			"respawn":
 				hud.push_toast("%s 重返战场" % ev["label"], BattleHud.PARCHMENT)
 			"match_point":
@@ -326,3 +567,17 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 				hud.push_toast("进入 30 秒加时赛！", BattleHud.GOLD)
 			"match_end":
 				sfx.play("knockout", -2.0, 0.0)
+				if meta != null and session != null and session.player_body != null:
+					var won := session.winner == session.player_body.team
+					var rew := meta.record_match_result(session.mode, won, session.player_body.kills)
+					if hud.meta_modals != null:
+						hud.meta_modals.bind_meta(meta, session.player_hero_id)
+					var g_gain: int = int(rew.get("gold_gain", 0))
+					var t_delta: int = int(rew.get("trophy_delta", 0))
+					var first_str := " [首通赏金!]" if bool(rew.get("first_clear", false)) else ""
+					var t_str := ""
+					if t_delta > 0:
+						t_str = " · 奖杯 +%d" % t_delta
+					elif t_delta < 0:
+						t_str = " · 奖杯 %d" % t_delta
+					hud.push_toast("🏆 结算奖励：+%d 金币%s%s" % [g_gain, t_str, first_str], BattleHud.GOLD)

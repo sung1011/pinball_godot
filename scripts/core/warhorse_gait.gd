@@ -60,6 +60,8 @@ static func step_gait(
 			spd = floor_spd
 
 	var valid_aim := has_aim and aim_dir.length_squared() >= PinballConstants.EPS
+	if body.steer_lock_remain > 0.0:
+		valid_aim = false
 	var norm_aim := aim_dir.normalized() if valid_aim else Vector2.from_angle(vel_ang)
 	var raw_target_ang := atan2(norm_aim.y, norm_aim.x) if valid_aim else vel_ang
 	var raw_delta := PinballConstants.wrap_angle(raw_target_ang - vel_ang) if valid_aim else 0.0
@@ -80,7 +82,7 @@ static func step_gait(
 		body.gallop_charge = 0.0
 		body.reining_intensity = 0.0
 		body.haunch_spring = 0.0
-		var stall_step := minf(abs_delta, deg_to_rad(125.0) * step)
+		var stall_step := minf(abs_delta, deg_to_rad(125.0) * body.low_speed_turn_scale * step)
 		var next_ang := vel_ang + float(turn_sign) * stall_step if valid_aim else vel_ang
 		var dir_vec := Vector2(cos(next_ang), sin(next_ang))
 		body.vel = dir_vec * floor_spd
@@ -96,15 +98,18 @@ static func step_gait(
 	var next_speed := spd
 	var max_turn_step := 0.0
 	var completing_pivot := valid_aim and body.haunch_spring > 0.26 and abs_delta > CHARGE_CONE_RAD
+	var turn_mul := lerpf(body.low_speed_turn_scale, body.turn_scale, u) * (2.0 if body.gale_turn_boost_remain > 0.0 else 1.0) * (1.32 if body.bomb_carrier_active else 1.0)
 
 	if not valid_aim:
-		if spd <= cap:
+		if body.steer_lock_remain > 0.0:
+			next_speed = maxf(spd, minf(cap, spd + 1.2 * step))
+		elif spd <= cap:
 			var ease_decel := COAST_EASE_BASE + COAST_EASE_HIGH * u
 			next_speed = maxf(floor_spd, spd - ease_decel * step)
 		body.haunch_spring = maxf(0.0, body.haunch_spring - step * 2.8)
 		body.reining_intensity = maxf(0.0, body.reining_intensity - step * 6.0)
 	elif abs_delta <= CHARGE_CONE_RAD:
-		var base_turn_rad := deg_to_rad(lerpf(CHARGE_TURN_LOW_DEG, CHARGE_TURN_HIGH_DEG, u))
+		var base_turn_rad := deg_to_rad(lerpf(CHARGE_TURN_LOW_DEG, CHARGE_TURN_HIGH_DEG, u)) * turn_mul
 		var turn_rate := maxf(base_turn_rad, PinballConstants.STRONG_STEER_RAD_PER_SEC) if fine_tune_on else base_turn_rad
 		max_turn_step = minf(abs_delta, turn_rate * step)
 		if next_speed < cap:
@@ -117,7 +122,7 @@ static func step_gait(
 	elif abs_delta <= UTURN_THRESHOLD_RAD and not completing_pivot:
 		var severity := (abs_delta - CHARGE_CONE_RAD) / (UTURN_THRESHOLD_RAD - CHARGE_CONE_RAD)
 		var bank_deg := lerpf(BANK_TURN_LOW_DEG, BANK_TURN_HIGH_DEG, u)
-		var turn_rate := deg_to_rad(bank_deg) * (1.18 if fine_tune_on else 1.0)
+		var turn_rate := deg_to_rad(bank_deg) * turn_mul * (1.18 if fine_tune_on else 1.0)
 		max_turn_step = minf(abs_delta, turn_rate * step)
 		var corner_target := cap - speed_span * (0.30 + 0.42 * severity)
 		if spd <= cap + 0.05:
@@ -134,7 +139,7 @@ static func step_gait(
 		var uturn_t := clampf((abs_delta - UTURN_THRESHOLD_RAD) / maxf(0.1, PI - UTURN_THRESHOLD_RAD), 0.0, 1.0)
 		var skip_brake := body.wall_rebound_ready and fine_tune_on
 		if not skip_brake and spd > floor_spd and spd <= cap + 0.5:
-			var decel := lerpf(BRAKE_DECEL_MIN, BRAKE_DECEL_MAX, uturn_t)
+			var decel := lerpf(BRAKE_DECEL_MIN, BRAKE_DECEL_MAX, uturn_t) * body.uturn_brake_scale
 			next_speed = maxf(floor_spd, spd - decel * step)
 			body.reining_intensity = clampf(body.reining_intensity + step * 7.5, 0.0, 1.0)
 			body.haunch_spring = minf(0.85, body.haunch_spring + step * 1.9)
@@ -143,7 +148,7 @@ static func step_gait(
 			body.haunch_spring = minf(0.75, body.haunch_spring + step * 1.4)
 		var u_next := clampf((next_speed - floor_spd) / speed_span, 0.0, 1.0)
 		var pivot_deg := UTURN_HIGH_SPEED_DEG + (UTURN_COLLECTED_DEG - UTURN_HIGH_SPEED_DEG) * pow(1.0 - u_next, 1.15)
-		var turn_rate := deg_to_rad(pivot_deg) * (1.16 if fine_tune_on else 1.0)
+		var turn_rate := deg_to_rad(pivot_deg) * turn_mul * (1.16 if fine_tune_on else 1.0)
 		max_turn_step = minf(abs_delta, turn_rate * step)
 
 	var next_vel_ang := PinballConstants.wrap_angle(vel_ang + float(turn_sign) * max_turn_step) if valid_aim else vel_ang

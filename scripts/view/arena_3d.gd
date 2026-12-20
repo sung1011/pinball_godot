@@ -23,6 +23,17 @@ var _warn_root: Node3D
 var _warn_ring: MeshInstance3D
 var _warn_ring_mat: StandardMaterial3D
 
+var _brawl_pits_root: Node3D
+var _polo_root: Node3D
+var _polo_ball_node: Node3D
+var _polo_ball_mesh: MeshInstance3D
+var _polo_ball_mat: StandardMaterial3D
+var _polo_fire_ring: MeshInstance3D
+var _rally_root: Node3D
+var _pinball_root: Node3D
+var _pinball_bumper_nodes: Array[MeshInstance3D] = []
+var _pinball_shrine_mat: StandardMaterial3D
+
 var _stall_open_t: float = 0.0
 var _bell_wobble: float = 0.0
 var _anim_time: float = 0.0
@@ -31,10 +42,15 @@ var _anim_time: float = 0.0
 func _ready() -> void:
 	_build_environment()
 	_build_ground_and_markings()
+	_build_grass_multimesh()
 	_build_perimeter_walls()
 	_build_stall_gates()
 	_build_control_props()
 	_build_eight_kill_props()
+	_build_brawl_props()
+	_build_polo_props()
+	_build_rally_props()
+	_build_pinball_props()
 	_build_potion_nodes()
 
 
@@ -166,6 +182,44 @@ func _build_ground_and_markings() -> void:
 	center_ring.material_override = chalk_mat
 	center_ring.position = Vector3(cx, 0.02, cz)
 	add_child(center_ring)
+
+
+func _build_grass_multimesh() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20260101
+	var tuft_count := 160
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.instance_count = tuft_count
+	var blade := PrismMesh.new()
+	blade.size = Vector3(0.28, 0.42, 0.28)
+	mm.mesh = blade
+
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _make_mat(Color(0.26, 0.56, 0.24), 0.88)
+	var w := PinballConstants.MAP_WIDTH
+	var h := PinballConstants.MAP_HEIGHT
+	for i in range(tuft_count):
+		var side := i % 4
+		var gx := 0.0
+		var gz := 0.0
+		if side == 0:
+			gx = rng.randf_range(-4.0, w + 4.0)
+			gz = rng.randf_range(-4.5, -1.2)
+		elif side == 1:
+			gx = rng.randf_range(-4.0, w + 4.0)
+			gz = rng.randf_range(h + 1.2, h + 4.5)
+		elif side == 2:
+			gx = rng.randf_range(-5.5, -1.3)
+			gz = rng.randf_range(-2.0, h + 2.0)
+		else:
+			gx = rng.randf_range(w + 1.3, w + 5.5)
+			gz = rng.randf_range(-2.0, h + 2.0)
+		var sc := rng.randf_range(0.75, 1.45)
+		var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3(sc, sc, sc))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(gx, 0.16 * sc, gz)))
+	add_child(mmi)
 
 
 func _build_perimeter_walls() -> void:
@@ -541,22 +595,246 @@ func _build_potion_nodes() -> void:
 	_warn_root.add_child(_warn_ring)
 
 
+func _build_brawl_props() -> void:
+	_brawl_pits_root = Node3D.new()
+	_brawl_pits_root.visible = false
+	add_child(_brawl_pits_root)
+
+	var magma_mat := _make_mat(Color(1.0, 0.34, 0.08), 0.35, 0.0, Color(1.0, 0.38, 0.06), 2.0)
+	var rim_mat := _make_mat(Color(0.24, 0.16, 0.12), 0.85, 0.1)
+	for pit in ArenaBrawlMode.get_pits():
+		var p: Vector2 = pit["pos"]
+		var r: float = float(pit["radius"])
+		var pool := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = r * 0.94
+		pm.bottom_radius = r * 0.94
+		pm.height = 0.06
+		pool.mesh = pm
+		pool.position = PinballConstants.logic_to_world(p, 0.03)
+		pool.material_override = magma_mat
+		_brawl_pits_root.add_child(pool)
+
+		var rim := MeshInstance3D.new()
+		var rm := TorusMesh.new()
+		rm.inner_radius = r * 0.90
+		rm.outer_radius = r * 1.12
+		rim.mesh = rm
+		rim.scale = Vector3(1.0, 0.30, 1.0)
+		rim.position = PinballConstants.logic_to_world(p, 0.08)
+		rim.material_override = rim_mat
+		_brawl_pits_root.add_child(rim)
+
+
+func _build_polo_props() -> void:
+	_polo_root = Node3D.new()
+	_polo_root.visible = false
+	add_child(_polo_root)
+
+	var iron := _make_mat(Color(0.32, 0.34, 0.38), 0.36, 0.82)
+	var wood := _make_mat(Color(0.45, 0.28, 0.14), 0.72)
+	var red_goal_mat := _make_mat(Color(0.88, 0.22, 0.18, 0.42), 0.5, 0.0, Color(0.88, 0.22, 0.18), 0.5, true)
+	var blue_goal_mat := _make_mat(Color(0.20, 0.46, 0.92, 0.42), 0.5, 0.0, Color(0.20, 0.46, 0.92), 0.5, true)
+
+	# 4 Goalposts + crossbars + goal mouth floor carpets
+	for gp in RoyalPoloMode.get_goal_posts():
+		var post := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = RoyalPoloMode.POST_RADIUS
+		pm.bottom_radius = RoyalPoloMode.POST_RADIUS
+		pm.height = 2.4
+		post.mesh = pm
+		post.position = PinballConstants.logic_to_world(gp, 1.2)
+		post.material_override = iron
+		_polo_root.add_child(post)
+
+	var cz := PinballConstants.MAP_HEIGHT * 0.5
+	var mouth_h := RoyalPoloMode.GOAL_HALF_HEIGHT * 2.0
+	for side in [
+		{"x": 0.32, "mat": red_goal_mat},
+		{"x": PinballConstants.MAP_WIDTH - 0.32, "mat": blue_goal_mat},
+	]:
+		var crossbar := MeshInstance3D.new()
+		var cbm := BoxMesh.new()
+		cbm.size = Vector3(0.32, 0.28, mouth_h)
+		crossbar.mesh = cbm
+		crossbar.position = Vector3(side["x"], 2.35, cz)
+		crossbar.material_override = iron
+		_polo_root.add_child(crossbar)
+
+		var net := MeshInstance3D.new()
+		var nm := BoxMesh.new()
+		nm.size = Vector3(0.9, 2.2, mouth_h - 0.4)
+		net.mesh = nm
+		net.position = Vector3(side["x"] + (-0.45 if side["x"] < 5.0 else 0.45), 1.1, cz)
+		net.material_override = side["mat"]
+		_polo_root.add_child(net)
+
+	# Midfield wing & shield posts
+	for obs in RoyalPoloMode.get_field_obstacles():
+		var op: Vector2 = obs["pos"]
+		var orad: float = float(obs["radius"])
+		var post := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = orad * 0.94
+		pm.bottom_radius = orad
+		pm.height = 1.5
+		post.mesh = pm
+		post.position = PinballConstants.logic_to_world(op, 0.75)
+		post.material_override = wood if obs["kind"] == "wing" else iron
+		_polo_root.add_child(post)
+
+	# 3D Rolling Golden-Bronze Polo Ball
+	_polo_ball_node = Node3D.new()
+	_polo_root.add_child(_polo_ball_node)
+
+	_polo_ball_mat = _make_mat(Color(0.96, 0.82, 0.28), 0.24, 0.75, Color(1.0, 0.78, 0.22), 0.45)
+	_polo_ball_mesh = MeshInstance3D.new()
+	var sbm := SphereMesh.new()
+	sbm.radius = RoyalPoloMode.BALL_RADIUS
+	_polo_ball_mesh.mesh = sbm
+	_polo_ball_mesh.position.y = RoyalPoloMode.BALL_RADIUS
+	_polo_ball_mesh.material_override = _polo_ball_mat
+	_polo_ball_node.add_child(_polo_ball_mesh)
+
+	_polo_fire_ring = MeshInstance3D.new()
+	var frm := TorusMesh.new()
+	frm.inner_radius = RoyalPoloMode.BALL_RADIUS * 1.05
+	frm.outer_radius = RoyalPoloMode.BALL_RADIUS * 1.35
+	_polo_fire_ring.mesh = frm
+	_polo_fire_ring.scale = Vector3(1.0, 0.22, 1.0)
+	_polo_fire_ring.position.y = 0.14
+	_polo_fire_ring.material_override = _make_mat(Color(1.0, 0.56, 0.12, 0.85), 0.2, 0.0, Color(1.0, 0.52, 0.10), 2.2, true)
+	_polo_fire_ring.visible = false
+	_polo_ball_node.add_child(_polo_fire_ring)
+
+
+func _build_rally_props() -> void:
+	_rally_root = Node3D.new()
+	_rally_root.visible = false
+	add_child(_rally_root)
+
+	var rock := _make_mat(Color(0.46, 0.42, 0.36), 0.86)
+	var trim := _make_mat(Color(0.76, 0.62, 0.30), 0.42, 0.55)
+	var cx := (IronRallyMode.ISLAND_MIN_X + IronRallyMode.ISLAND_MAX_X) * 0.5
+	var cz := (IronRallyMode.ISLAND_MIN_Y + IronRallyMode.ISLAND_MAX_Y) * 0.5
+	var iw := IronRallyMode.ISLAND_MAX_X - IronRallyMode.ISLAND_MIN_X
+	var ih := IronRallyMode.ISLAND_MAX_Y - IronRallyMode.ISLAND_MIN_Y
+
+	var island := MeshInstance3D.new()
+	var ibm := BoxMesh.new()
+	ibm.size = Vector3(iw - 1.2, 1.4, ih - 1.2)
+	island.mesh = ibm
+	island.position = Vector3(cx, 0.7, cz)
+	island.material_override = rock
+	_rally_root.add_child(island)
+
+	var cap := MeshInstance3D.new()
+	var icm := BoxMesh.new()
+	icm.size = Vector3(iw - 2.0, 0.25, ih - 2.0)
+	cap.mesh = icm
+	cap.position = Vector3(cx, 1.52, cz)
+	cap.material_override = trim
+	_rally_root.add_child(cap)
+
+	# Start / Finish Arch at CP0 (bottom straight)
+	var arch_x := PinballConstants.MAP_WIDTH * 0.5
+	for z_off in [13.9, 19.5]:
+		var col := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.28
+		cm.bottom_radius = 0.32
+		cm.height = 3.2
+		col.mesh = cm
+		col.position = Vector3(arch_x, 1.6, z_off)
+		col.material_override = trim
+		_rally_root.add_child(col)
+	var banner := MeshInstance3D.new()
+	var bnm := BoxMesh.new()
+	bnm.size = Vector3(0.45, 0.55, 6.0)
+	banner.mesh = bnm
+	banner.position = Vector3(arch_x, 3.1, 16.7)
+	banner.material_override = _make_mat(Color(0.95, 0.85, 0.22), 0.35, 0.4, Color(1.0, 0.82, 0.22), 0.55)
+	_rally_root.add_child(banner)
+
+
+func _build_pinball_props() -> void:
+	_pinball_root = Node3D.new()
+	_pinball_root.visible = false
+	add_child(_pinball_root)
+
+	_pinball_bumper_nodes.clear()
+	for _i in range(5):
+		var bmp := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = RoyalPinballMode.BUMPER_RADIUS * 0.92
+		cm.bottom_radius = RoyalPinballMode.BUMPER_RADIUS
+		cm.height = 1.45
+		bmp.mesh = cm
+		bmp.material_override = _make_mat(Color(0.96, 0.78, 0.20), 0.25, 0.75, Color(1.0, 0.74, 0.14), 0.55)
+		_pinball_root.add_child(bmp)
+		_pinball_bumper_nodes.append(bmp)
+
+	# Central Golden Shrine Chest
+	_pinball_shrine_mat = _make_mat(Color(0.98, 0.84, 0.22), 0.22, 0.82, Color(1.0, 0.86, 0.24), 0.6)
+	var shrine := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(1.8, 1.35, 1.4)
+	shrine.mesh = sm
+	shrine.position = PinballConstants.logic_to_world(PinballConstants.CONTROL_CENTER, 0.68)
+	shrine.material_override = _pinball_shrine_mat
+	_pinball_root.add_child(shrine)
+
+
 func trigger_bell_ram() -> void:
 	_bell_wobble = 1.0
 
 
 func sync_state(session: MatchSession, dt: float) -> void:
 	_anim_time += dt
-	var is_control := session.mode == PinballConstants.MODE_CONTROL_POINT
-	_pillars_root.visible = is_control
+	var is_control := session.mode == ModeCatalog.MODE_CONTROL_POINT
+	var is_brawl := session.mode == ModeCatalog.MODE_ARENA_BRAWL
+	var is_polo := session.mode == ModeCatalog.MODE_ROYAL_POLO
+	var is_rally := session.mode == ModeCatalog.MODE_IRON_RALLY
+	var is_pinball := session.mode == ModeCatalog.MODE_ROYAL_PINBALL
+
+	_pillars_root.visible = session.pillars_enabled()
 	_altar_root.visible = is_control
-	_posts_root.visible = not is_control
+	_posts_root.visible = session.posts_enabled()
+	_brawl_pits_root.visible = is_brawl
+	_polo_root.visible = is_polo
+	_rally_root.visible = is_rally
+	_pinball_root.visible = is_pinball
 
 	# Animate stall gates lowering when match leaves countdown.
 	var want_open := 0.0 if session.stalls_active() else 1.0
 	_stall_open_t = move_toward(_stall_open_t, want_open, dt * 4.2)
 	_stalls_root.position.y = -_stall_open_t * 1.45
 	_stalls_root.visible = _stall_open_t < 0.99
+
+	# Sync Royal Pinball Bumpers & Fever Shrine
+	if is_pinball:
+		var bmps := session.royal_pinball.bumpers
+		for i in range(mini(bmps.size(), _pinball_bumper_nodes.size())):
+			var bd: Dictionary = bmps[i]
+			var node := _pinball_bumper_nodes[i]
+			node.position = PinballConstants.logic_to_world(bd["pos"], 0.72)
+			var fl: float = float(bd["flash"])
+			var sc := 1.0 + fl * 0.65
+			node.scale = Vector3(sc, 1.0 + fl * 0.3, sc)
+		var is_fever := session.royal_pinball.fever_remain > 0.0
+		_pinball_shrine_mat.emission_energy_multiplier = (1.8 + 0.8 * sin(_anim_time * 12.0)) if is_fever else 0.35
+
+	# Sync Royal Polo 3D Ball
+	if is_polo:
+		var ps := session.royal_polo.get_snapshot()
+		_polo_ball_node.visible = bool(ps["in_play"])
+		if _polo_ball_node.visible:
+			_polo_ball_node.position = PinballConstants.logic_to_world(ps["pos"], 0.0)
+			_polo_ball_mesh.rotation.z = -float(ps["spin"])
+			var is_pow: bool = float(ps["power_remain"]) > 0.05
+			_polo_fire_ring.visible = is_pow
+			_polo_ball_mat.emission_energy_multiplier = 2.0 if is_pow else 0.45
 
 	# Sync Control Point Altar position & color
 	if is_control:
@@ -583,7 +861,7 @@ func sync_state(session: MatchSession, dt: float) -> void:
 			_altar_bell_mat.emission_energy_multiplier = 0.25
 
 	# Sync Eight-Kill Chalice pickup & warning sigil
-	var pickup := session.potion_field.get_pickup()
+	var pickup := session.potion_field.get_pickup() if session.mode == ModeCatalog.MODE_EIGHT_KILL else {}
 	if not pickup.is_empty():
 		_potion_root.visible = true
 		_potion_root.position = PinballConstants.logic_to_world(pickup["pos"], 0.0)
@@ -597,7 +875,7 @@ func sync_state(session: MatchSession, dt: float) -> void:
 	else:
 		_potion_root.visible = false
 
-	var warn := session.potion_field.get_warning()
+	var warn := session.potion_field.get_warning() if session.mode == ModeCatalog.MODE_EIGHT_KILL else {}
 	if not warn.is_empty() and pickup.is_empty():
 		_warn_root.visible = true
 		_warn_root.position = PinballConstants.logic_to_world(warn["pos"], 0.0)
