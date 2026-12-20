@@ -18,6 +18,7 @@ signal camera_toggle_requested()
 signal restart_requested()
 signal mute_toggled()
 signal skip_countdown_requested()
+signal lobby_requested()
 
 const PARCHMENT := Color(0.95, 0.90, 0.78, 0.95)
 const WOOD_BORDER := Color(0.32, 0.20, 0.10, 1.0)
@@ -85,6 +86,17 @@ var _boss_panel: PanelContainer
 var _boss_lbl: Label
 var _boss_hp_bar: ProgressBar
 
+var _dialogue_panel: PanelContainer
+var _dialogue_avatar: TextureRect
+var _dialogue_speaker_lbl: Label
+var _dialogue_line_lbl: Label
+var _dialogue_remain: float = 0.0
+
+var _cutin_panel: PanelContainer
+var _cutin_avatar: TextureRect
+var _cutin_title_lbl: Label
+var _cutin_remain: float = 0.0
+
 var _help_overlay: ColorRect
 var _result_overlay: ColorRect
 var _result_standee: TextureRect
@@ -92,6 +104,7 @@ var _result_title_lbl: Label
 var _result_reason_lbl: Label
 var _result_stats_lbl: Label
 var meta_modals: MetaModals
+var main_lobby: MainLobby
 
 var _toasts: Array[Dictionary] = []
 var _floats: Array[Dictionary] = []
@@ -150,12 +163,16 @@ func _build_ui() -> void:
 	_build_hero_card(root)
 	_build_skill_bar(root)
 	_build_center_overlays(root)
+	_build_story_and_cutin(root)
 	_build_hero_picker_modal(root)
 	_build_mode_picker_modal(root)
 	_build_help_modal(root)
 	_build_result_modal(root)
 	meta_modals = MetaModals.new()
 	root.add_child(meta_modals)
+	main_lobby = MainLobby.new()
+	main_lobby.visible = false
+	root.add_child(main_lobby)
 
 
 func _build_top_bar(root: Control) -> void:
@@ -313,6 +330,11 @@ func _build_top_bar(root: Control) -> void:
 	toolbar2.alignment = BoxContainer.ALIGNMENT_END
 	toolbar2.add_theme_constant_override("separation", 6)
 	tool_wrap.add_child(toolbar2)
+
+	var lobby_btn := _make_hud_btn("大厅 (L)")
+	lobby_btn.add_theme_stylebox_override("normal", _make_box_style(Color(0.99, 0.88, 0.48, 0.96), GOLD, 2, 10))
+	lobby_btn.pressed.connect(func() -> void: lobby_requested.emit())
+	toolbar2.add_child(lobby_btn)
 
 	_cam_btn = _make_hud_btn("视角: 2.5D全景")
 	_cam_btn.pressed.connect(func() -> void: camera_toggle_requested.emit())
@@ -1089,12 +1111,124 @@ func _build_result_modal(root: Control) -> void:
 	btn_row.add_child(hero_sw_btn)
 
 	var sw_btn := _make_hud_btn("切换玩法 (M)")
-	sw_btn.custom_minimum_size = Vector2(128, 40)
+	sw_btn.custom_minimum_size = Vector2(118, 40)
 	sw_btn.pressed.connect(func() -> void:
 		_result_overlay.visible = false
 		toggle_mode_picker()
 	)
 	btn_row.add_child(sw_btn)
+
+	var lob_btn := _make_hud_btn("返回大厅 (L)")
+	lob_btn.custom_minimum_size = Vector2(118, 40)
+	lob_btn.add_theme_stylebox_override("normal", _make_box_style(Color(0.99, 0.88, 0.48), GOLD, 2, 10))
+	lob_btn.pressed.connect(func() -> void:
+		_result_overlay.visible = false
+		lobby_requested.emit()
+	)
+	btn_row.add_child(lob_btn)
+
+
+func _build_story_and_cutin(root: Control) -> void:
+	# 1. PvE Boss Comic Story Dialogue Box (top-lower center, non-blocking)
+	_dialogue_panel = PanelContainer.new()
+	_dialogue_panel.anchor_left = 0.5
+	_dialogue_panel.anchor_right = 0.5
+	_dialogue_panel.anchor_top = 0.0
+	_dialogue_panel.offset_left = -290
+	_dialogue_panel.offset_right = 290
+	_dialogue_panel.offset_top = 134
+	_dialogue_panel.offset_bottom = 204
+	_dialogue_panel.add_theme_stylebox_override("panel", _make_box_style(Color(0.96, 0.91, 0.78, 0.94), GOLD, 3, 14))
+	_dialogue_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialogue_panel.visible = false
+	root.add_child(_dialogue_panel)
+
+	var dhb := HBoxContainer.new()
+	dhb.add_theme_constant_override("separation", 10)
+	dhb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialogue_panel.add_child(dhb)
+
+	_dialogue_avatar = TextureRect.new()
+	_dialogue_avatar.custom_minimum_size = Vector2(54, 54)
+	_dialogue_avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_dialogue_avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_dialogue_avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dhb.add_child(_dialogue_avatar)
+
+	var dvb := VBoxContainer.new()
+	dvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dhb.add_child(dvb)
+
+	_dialogue_speaker_lbl = Label.new()
+	_dialogue_speaker_lbl.add_theme_font_size_override("font_size", 13)
+	_dialogue_speaker_lbl.add_theme_color_override("font_color", RED_COL)
+	_dialogue_speaker_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dvb.add_child(_dialogue_speaker_lbl)
+
+	_dialogue_line_lbl = Label.new()
+	_dialogue_line_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dialogue_line_lbl.add_theme_font_size_override("font_size", 13)
+	_dialogue_line_lbl.add_theme_color_override("font_color", INK_DARK)
+	_dialogue_line_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dvb.add_child(_dialogue_line_lbl)
+
+	# 2. Hero Ultimate Cut-In Banner (matching idea9_pinball's ultCutinBanner.ts!)
+	_cutin_panel = PanelContainer.new()
+	_cutin_panel.anchor_left = 0.5
+	_cutin_panel.anchor_right = 0.5
+	_cutin_panel.anchor_top = 0.28
+	_cutin_panel.offset_left = -240
+	_cutin_panel.offset_right = 240
+	_cutin_panel.offset_top = 0
+	_cutin_panel.offset_bottom = 86
+	_cutin_panel.add_theme_stylebox_override("panel", _make_box_style(Color(0.14, 0.08, 0.05, 0.90), Color(1.0, 0.84, 0.22), 3, 16))
+	_cutin_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cutin_panel.visible = false
+	root.add_child(_cutin_panel)
+
+	var chb := HBoxContainer.new()
+	chb.alignment = BoxContainer.ALIGNMENT_CENTER
+	chb.add_theme_constant_override("separation", 12)
+	chb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cutin_panel.add_child(chb)
+
+	_cutin_avatar = TextureRect.new()
+	_cutin_avatar.custom_minimum_size = Vector2(64, 64)
+	_cutin_avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_cutin_avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_cutin_avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chb.add_child(_cutin_avatar)
+
+	_cutin_title_lbl = Label.new()
+	_cutin_title_lbl.add_theme_font_size_override("font_size", 24)
+	_cutin_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.42))
+	_cutin_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chb.add_child(_cutin_title_lbl)
+
+
+func show_pve_dialogue(speaker: String, hero_id: String, line: String, mood: String = "intro") -> void:
+	if _dialogue_panel == null:
+		return
+	var hi := HeroCatalog.get_hero_info(hero_id)
+	_dialogue_avatar.texture = _load_tex(hi["avatar"])
+	var prefix := "🔥 " if mood == "enrage" else ("🏆 " if mood == "victory" else "💬 ")
+	_dialogue_speaker_lbl.text = "%s%s" % [prefix, speaker]
+	_dialogue_line_lbl.text = "“%s”" % line
+	_dialogue_panel.visible = true
+	_dialogue_panel.modulate.a = 1.0
+	_dialogue_remain = 5.0
+
+
+func show_ult_cutin(hero_id: String, skill_name: String) -> void:
+	if _cutin_panel == null:
+		return
+	var hi := HeroCatalog.get_hero_info(hero_id)
+	_cutin_avatar.texture = _load_tex(hi["avatar"])
+	_cutin_title_lbl.text = "⚡ %s · 必杀【%s】!" % [hi["title"], skill_name]
+	_cutin_panel.visible = true
+	_cutin_panel.modulate.a = 1.0
+	_cutin_remain = 1.45
 
 
 func toggle_hero_picker() -> void:
@@ -1159,6 +1293,7 @@ func is_modal_open() -> bool:
 		or _hero_overlay.visible
 		or _mode_overlay.visible
 		or (meta_modals != null and meta_modals.is_any_open())
+		or (main_lobby != null and main_lobby.visible)
 	)
 
 
@@ -1387,11 +1522,12 @@ func sync_state(session: MatchSession, camera: Camera3D, dt: float) -> void:
 			cd_lbl.text = "%.1f" % cd if cd > 0.05 else ""
 			border.border_color = Color(1.0, 0.90, 0.28) if (aiming == slot or (slot == 4 and caster.brake_armed)) else WOOD_BORDER
 
-	_countdown_panel.visible = session.phase == PinballConstants.PHASE_COUNTDOWN
+	var in_lobby := main_lobby != null and main_lobby.visible
+	_countdown_panel.visible = (not in_lobby) and session.phase == PinballConstants.PHASE_COUNTDOWN
 	if _countdown_panel.visible:
 		_countdown_lbl.text = "%d" % maxi(1, int(ceil(session.countdown_remain)))
 
-	_respawn_panel.visible = (not p.in_play) and session.phase != PinballConstants.PHASE_RESULT
+	_respawn_panel.visible = (not in_lobby) and (not p.in_play) and session.phase != PinballConstants.PHASE_RESULT
 	if _respawn_panel.visible:
 		if session.mode == ModeCatalog.MODE_BOMB_TAG:
 			_respawn_lbl.text = "已被炙弹淘汰 · 观战中"
@@ -1402,12 +1538,27 @@ func sync_state(session: MatchSession, camera: Camera3D, dt: float) -> void:
 		else:
 			_respawn_lbl.text = "阵亡 · 复活还需 %.1f 秒" % p.respawn_remain
 
-	if session.phase == PinballConstants.PHASE_RESULT:
+	if session.phase == PinballConstants.PHASE_RESULT and not in_lobby:
 		if not _result_overlay.visible:
 			_populate_result(session)
 			_result_overlay.visible = true
 	else:
 		_result_overlay.visible = false
+
+	if _dialogue_remain > 0.0 and _dialogue_panel != null:
+		_dialogue_remain = maxf(0.0, _dialogue_remain - dt)
+		_dialogue_panel.modulate.a = clampf(_dialogue_remain / 0.65, 0.0, 1.0)
+		if _dialogue_remain <= 0.0 or in_lobby:
+			_dialogue_panel.visible = false
+
+	if _cutin_remain > 0.0 and _cutin_panel != null:
+		_cutin_remain = maxf(0.0, _cutin_remain - dt)
+		_cutin_panel.modulate.a = clampf(_cutin_remain / 0.35, 0.0, 1.0)
+		if _cutin_remain <= 0.0 or in_lobby:
+			_cutin_panel.visible = false
+
+	if in_lobby:
+		main_lobby.tick_lan_status()
 
 	var keep_toasts: Array[Dictionary] = []
 	for t in _toasts:

@@ -31,8 +31,12 @@ var tutorial_step: int = 0 # 0: smash targets, 1: cast skill, 2: defeat instruct
 
 var targets: Array[Dictionary] = [] # {id, label, pos, radius, hp, max_hp, hit_flash, kind}
 var telegraphs: Array[Dictionary] = [] # {id, pos, radius, remain, total, damage, color}
+var last_grade: String = "B"
 
 var _attack_timer: float = 3.2
+var _mechanic_timer: float = 4.5
+var _intro_sent: bool = false
+var _elapsed: float = 0.0
 var _next_id: int = 1
 var _target_hit_icds: Dictionary = {}
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -266,6 +270,111 @@ static func get_chapter_config(cid: String) -> Dictionary:
 			return get_chapter_config("pve_ch1")
 
 
+static func get_chapter_story(cid: String) -> Dictionary:
+	match cid:
+		"pve_tutorial":
+			return {
+				"mechanic_id": "tutorial",
+				"mechanic_tag": "三步交互训练",
+				"intro_line": "欢迎来到皇家骑士校场！先用鼠标策马加速，撞碎前方两座木靶让我瞧瞧！",
+				"enrage_line": "有点意思！现在我要认真还手了，看好地面红圈预警及时闪避！",
+				"victory_line": "漂亮！你已经掌握骑士冲杀的精髓，去征战十章强敌与十二大竞技场吧！",
+			}
+		"pve_ch1":
+			return {
+				"mechanic_id": "flag_rally",
+				"mechanic_tag": "拔旗破阵 · 旗毁首领破防眩晕",
+				"intro_line": "铁索断关乃吾镇守之地！只要帅旗不倒，尔等休想越雷池一步！",
+				"enrage_line": "竟敢毁我阵脚？全军吹角——铁血冲锋！",
+				"victory_line": "好快的长枪……断关铁索，今日竟被你生生冲断！",
+			}
+		"pve_ch2":
+			return {
+				"mechanic_id": "magnet_pull",
+				"mechanic_tag": "磁暴涡流 · 周期性电磁吸扯",
+				"intro_line": "踏入磁暴演武场，你的铁甲就是最完美的导体！感受极性引力吧！",
+				"enrage_line": "过载磁场展开！在双极磁暴中挣扎吧！",
+				"victory_line": "磁轨失稳……你的冲势竟然挣脱了绝对磁域！",
+			}
+		"pve_ch3":
+			return {
+				"mechanic_id": "heal_font",
+				"mechanic_tag": "圣泉回血 · 优先击毁圣坛断奶",
+				"intro_line": "迷途的骑士啊，圣链修道院的腐化圣泉将赐予我永不枯竭的生命。",
+				"enrage_line": "天平倾斜之时已至——以圣链裁决一切罪恶！",
+				"victory_line": "圣泉既碎，执念已消……愿圣光庇佑你的前路。",
+			}
+		"pve_ch4":
+			return {
+				"mechanic_id": "iron_anvil",
+				"mechanic_tag": "熔炉铁壁 · 毁窑破除首领重甲",
+				"intro_line": "哈哈哈！玄铁熔炉的烈火每时每刻都在为我锻甲，你的长枪能刺穿铁壁吗？",
+				"enrage_line": "炉火全开！玄铁巨像形态，碾碎一切！",
+				"victory_line": "痛快！几十年没见过能砸裂我玄铁塔盾的狠角色了！",
+			}
+		"pve_ch5":
+			return {
+				"mechanic_id": "phantom_blink",
+				"mechanic_tag": "雷影瞬闪 · 首领周期闪现绕背",
+				"intro_line": "你瞄准的只是我的残影……看清背后再挥枪吧！",
+				"enrage_line": "千雷贯影！这一次，你连影子都抓不住！",
+				"victory_line": "竟能在电光石火间反手截住我的绕背……厉害。",
+			}
+		"pve_ch6":
+			return {
+				"mechanic_id": "canyon_snare",
+				"mechanic_tag": "峡谷绊索 · 中路图腾减速牵绊",
+				"intro_line": "荒原索峡步步皆是套索与机关，进了我的猎场还想全速奔跑？",
+				"enrage_line": "天罗地网收紧！猎物，无路可逃了！",
+				"victory_line": "好一匹烈马，连我的荒原绊马索都锁不住你！",
+			}
+		"pve_ch7":
+			return {
+				"mechanic_id": "mirror_refract",
+				"mechanic_tag": "圣镜折光 · 毁棱镜破除周期反伤",
+				"intro_line": "你挥出的每一分蛮力，都将在圣镜棱殿中折射回你自己身上。",
+				"enrage_line": "万镜齐鸣！迎接光辉的终极反照吧！",
+				"victory_line": "镜碎光散……你的锋芒竟比圣镜更加耀眼。",
+			}
+		"pve_ch8":
+			return {
+				"mechanic_id": "magma_quake",
+				"mechanic_tag": "震岳岩震 · 环形熔岩冲击波",
+				"intro_line": "大地在我战犀铁蹄下颤抖！来比比谁的冲锋更沉重吧！",
+				"enrage_line": "裂地崩山！整个裂谷都将化为陨星火海！",
+				"victory_line": "好硬的骨头！你配得上「震岳破阵者」之名！",
+			}
+		"pve_ch9":
+			return {
+				"mechanic_id": "gale_gust",
+				"mechanic_tag": "青岚横风 · 高空强风横扫偏转",
+				"intro_line": "在青岚风谷，风向只听从我的号令。顺风者生，逆风者亡！",
+				"enrage_line": "飓风眼全面开启！尝尝三镰暴风骑阵的锋利！",
+				"victory_line": "竟然借着我的狂风反超而来……你才是真正的追风之骑！",
+			}
+		"pve_ch10":
+			return {
+				"mechanic_id": "starfall_barrage",
+				"mechanic_tag": "星穹裁决 · 三重星陨弹幕终战",
+				"intro_line": "历尽九章试炼终于抵达星穹圣殿——让我以星辰轨迹检验你的极限！",
+				"enrage_line": "星轨共振·至高裁决！漫天星陨，降临吧！",
+				"victory_line": "星辰为你加冕！从今日起，你便是皇家锦标赛无冕的传奇骑士王！",
+			}
+		_:
+			return get_chapter_story("pve_ch1")
+
+
+static func compute_grade(player: KnightBody, elapsed_sec: float) -> String:
+	if player == null:
+		return "B"
+	var hp_ratio := player.hp / maxf(1.0, player.max_hp)
+	if hp_ratio >= 0.60 and elapsed_sec <= 75.0:
+		return "S"
+	if hp_ratio >= 0.30 or elapsed_sec <= 110.0:
+		return "A"
+	return "B"
+
+
 func _init(seed_val: int = 909) -> void:
 	_rng.seed = seed_val
 
@@ -276,10 +385,14 @@ func reset(cid: String, roster: Array[KnightBody]) -> void:
 	boss_name = chapter_cfg["boss_name"]
 	boss_phase = 1
 	tutorial_step = 0
+	last_grade = "B"
 	targets.clear()
 	telegraphs.clear()
 	_target_hit_icds.clear()
 	_attack_timer = 2.8
+	_mechanic_timer = 4.2
+	_intro_sent = false
+	_elapsed = 0.0
 	_next_id = 1
 	boss_id = -1
 
@@ -290,12 +403,19 @@ func reset(cid: String, roster: Array[KnightBody]) -> void:
 
 	var w := PinballConstants.MAP_WIDTH
 	var h := PinballConstants.MAP_HEIGHT
+	var story := get_chapter_story(chapter_id)
+	var mech: String = story["mechanic_id"]
 	if chapter_id == "pve_tutorial":
 		objective_text = "步骤 1/3：鼠标引导战马加速撞毁 2 座训练木靶！"
 		_spawn_target("训练木靶", Vector2(w * 0.42, h * 0.36), 45.0, "dummy")
 		_spawn_target("训练木靶", Vector2(w * 0.42, h * 0.64), 45.0, "dummy")
+	elif mech == "flag_rally":
+		objective_text = "【%s】拔除 3 座敌营帅旗破防，再斩落【%s】！" % [story["mechanic_tag"], boss_name]
+		_spawn_target("敌营帅旗", Vector2(w * 0.48, 3.3), 75.0, "pylon")
+		_spawn_target("敌营帅旗", Vector2(w * 0.56, h * 0.50), 75.0, "pylon")
+		_spawn_target("敌营帅旗", Vector2(w * 0.48, h - 3.3), 75.0, "pylon")
 	else:
-		objective_text = "击破【%s】（摧毁场边%s可获得回血与充能）" % [boss_name, chapter_cfg.get("pylon_label", "机关")]
+		objective_text = "【%s】击破【%s】（毁掉%s可回血充能）" % [story["mechanic_tag"], boss_name, chapter_cfg.get("pylon_label", "机关")]
 		var plabel: String = chapter_cfg.get("pylon_label", "能量塔")
 		_spawn_target(plabel, Vector2(w * 0.50, 3.2), 95.0, "pylon")
 		_spawn_target(plabel, Vector2(w * 0.50, h - 3.2), 95.0, "pylon")
@@ -330,8 +450,21 @@ func notify_player_skill_cast() -> void:
 
 func step(dt: float, roster: Array[KnightBody], player: KnightBody) -> Dictionary:
 	var step_dt := maxf(0.0, dt)
+	_elapsed += step_dt
 	var events: Array[Dictionary] = []
 	var hits: Array[Dictionary] = []
+	var story := get_chapter_story(chapter_id)
+	var mech: String = story["mechanic_id"]
+
+	if not _intro_sent:
+		_intro_sent = true
+		events.append({
+			"kind": "pve_dialogue",
+			"speaker": boss_name,
+			"hero_id": str(chapter_cfg.get("boss_hero", "hook")),
+			"line": str(story["intro_line"]),
+			"mood": "intro",
+		})
 
 	for k in _target_hit_icds.keys():
 		var rem: float = float(_target_hit_icds[k]) - step_dt
@@ -361,8 +494,95 @@ func step(dt: float, roster: Array[KnightBody], player: KnightBody) -> Dictionar
 			"boss_name": boss_name,
 			"pos": boss.pos,
 		})
+		events.append({
+			"kind": "pve_dialogue",
+			"speaker": boss_name,
+			"hero_id": str(chapter_cfg.get("boss_hero", "hook")),
+			"line": str(story["enrage_line"]),
+			"mood": "enrage",
+		})
 
-	# 3. Destructible pylons / training targets
+	# 2b. Per-Chapter Unique Environmental / Boss Mechanics
+	if boss != null and boss.in_play and player != null and player.in_play and mech != "tutorial":
+		# Continuous pylon aura mechanics
+		if mech == "heal_font" and not targets.is_empty():
+			boss.heal_hp(14.0 * float(targets.size()) * step_dt)
+		elif mech == "canyon_snare" and not targets.is_empty():
+			for tgt in targets:
+				var tp: Vector2 = tgt["pos"]
+				if player.pos.distance_to(tp) < 5.5:
+					var pull_dir := (tp - player.pos).normalized()
+					player.vel += pull_dir * 3.2 * step_dt
+					player.vel *= maxf(0.92, 1.0 - 0.55 * step_dt)
+
+		# Periodic signature chapter pulses
+		_mechanic_timer -= step_dt
+		if _mechanic_timer <= 0.0:
+			_mechanic_timer = 5.2 if boss_phase >= 2 else 6.8
+			match mech:
+				"magnet_pull":
+					var dir_c := (PinballConstants.CONTROL_CENTER - player.pos).normalized()
+					player.vel += dir_c * 4.8
+					events.append({"kind": "ring_pulse", "pos": PinballConstants.CONTROL_CENTER, "radius": 5.5, "color": Color(0.24, 0.88, 1.0)})
+					events.append({"kind": "pve_banner", "text": "⚡ 磁暴涡流启动！场地中央产生强电磁牵引！", "pos": boss.pos})
+				"iron_anvil":
+					if not targets.is_empty():
+						boss.damage_taken_mul = 0.55
+						boss.damage_taken_mul_remain = 2.6
+						events.append({"kind": "ring_pulse", "pos": boss.pos, "radius": 3.6, "color": Color(0.86, 0.52, 0.20)})
+						events.append({"kind": "pve_banner", "text": "🛡 熔炉强化！首领获得 2.6 秒玄铁减伤（快毁熔炉）！", "pos": boss.pos})
+				"phantom_blink":
+					var behind := player.pos - player.facing.normalized() * 3.6
+					behind.x = clampf(behind.x, 3.0, PinballConstants.MAP_WIDTH - 3.0)
+					behind.y = clampf(behind.y, 3.0, PinballConstants.MAP_HEIGHT - 3.0)
+					boss.pos = behind
+					boss.facing = (player.pos - boss.pos).normalized()
+					boss.vel = boss.facing * 7.5
+					events.append({"kind": "ring_pulse", "pos": boss.pos, "radius": 3.0, "color": Color(0.68, 0.44, 1.0)})
+					events.append({"kind": "pve_banner", "text": "⚡ 雷影幻王瞬移至你身后！", "pos": boss.pos})
+				"mirror_refract":
+					if not targets.is_empty():
+						boss.refract_remain = 1.6
+						events.append({"kind": "ring_pulse", "pos": boss.pos, "radius": 3.4, "color": Color(0.72, 0.96, 1.0)})
+						events.append({"kind": "pve_banner", "text": "💎 圣镜折射开启 1.6 秒！优先击碎棱镜！", "pos": boss.pos})
+				"magma_quake":
+					for s in [-1.0, 1.0]:
+						var qpos := boss.pos + Vector2(s * 3.6, 0.0)
+						qpos.x = clampf(qpos.x, 3.0, PinballConstants.MAP_WIDTH - 3.0)
+						telegraphs.append({
+							"id": _next_id,
+							"pos": qpos,
+							"radius": 2.9,
+							"remain": 1.15,
+							"total": 1.15,
+							"damage": 26.0,
+							"color": Color(1.0, 0.42, 0.10),
+						})
+						_next_id += 1
+				"gale_gust":
+					var gust_dir := Vector2.LEFT if int(_elapsed) % 2 == 0 else Vector2.RIGHT
+					player.vel += gust_dir * 4.5
+					events.append({"kind": "pve_banner", "text": "🌪 青岚横风掠过战场！顺风借势加速！", "pos": player.pos})
+				"starfall_barrage":
+					var star_cnt := 3 if boss_phase >= 2 else 2
+					for si in range(star_cnt):
+						var ang := TAU * float(si) / float(star_cnt) + _elapsed * 0.5
+						var spos := player.pos + Vector2(cos(ang), sin(ang)) * 3.4
+						spos.x = clampf(spos.x, 3.0, PinballConstants.MAP_WIDTH - 3.0)
+						spos.y = clampf(spos.y, 3.0, PinballConstants.MAP_HEIGHT - 3.0)
+						telegraphs.append({
+							"id": _next_id,
+							"pos": spos,
+							"radius": 2.8,
+							"remain": 1.25,
+							"total": 1.25,
+							"damage": 30.0,
+							"color": Color(0.88, 0.42, 1.0),
+						})
+						_next_id += 1
+
+	# 3. Destructible pylons / flags / training targets
+	var had_targets := not targets.is_empty()
 	var keep_targets: Array[Dictionary] = []
 	for tgt in targets:
 		tgt["hit_flash"] = maxf(0.0, float(tgt["hit_flash"]) - step_dt)
@@ -404,6 +624,11 @@ func step(dt: float, roster: Array[KnightBody], player: KnightBody) -> Dictionar
 		if not broken:
 			keep_targets.append(tgt)
 	targets = keep_targets
+
+	if had_targets and targets.is_empty() and mech == "flag_rally" and boss != null and boss.in_play:
+		boss.apply_hp_loss(90.0)
+		boss.stun_remain = maxf(boss.stun_remain, 1.0)
+		events.append({"kind": "pve_banner", "text": "🚩 三面帅旗全毁！首领军心崩裂受到重创并眩晕！", "pos": boss.pos})
 
 	# 4. Boss Telegraphed AoE Hazard Strikes
 	if boss != null and boss.in_play and player != null and player.in_play:
@@ -460,11 +685,20 @@ func step(dt: float, roster: Array[KnightBody], player: KnightBody) -> Dictionar
 
 	# 5. Victory / Defeat checks
 	if boss != null and not boss.in_play:
+		last_grade = compute_grade(player, _elapsed)
 		var gold_rew: int = int(chapter_cfg.get("reward_gold", 200))
+		events.append({
+			"kind": "pve_dialogue",
+			"speaker": boss_name,
+			"hero_id": str(chapter_cfg.get("boss_hero", "hook")),
+			"line": str(story["victory_line"]),
+			"mood": "victory",
+		})
 		return {
 			"ended": true,
 			"winner": "red",
-			"reason": "成功斩落【%s】！通关奖励 +%d 金币！" % [boss_name, gold_rew],
+			"reason": "成功斩落【%s】！战绩评级：【%s 级】· 奖励 +%d 金币！" % [boss_name, last_grade, gold_rew],
+			"grade": last_grade,
 			"hits": hits,
 			"events": events,
 		}

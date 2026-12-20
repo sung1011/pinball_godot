@@ -48,6 +48,7 @@ var total_wins: int = 0
 var total_kills: int = 0
 
 var pve_cleared: Dictionary = {} # chapter_id -> true
+var pve_grades: Dictionary = {} # chapter_id -> "S" | "A" | "B"
 var hero_tech: Dictionary = {} # hero_id -> {"offense": int, "vanguard": int}
 var mount_stars: Dictionary = {"brown_steed": 1} # mount_id -> 1..3
 var equipped_mount: String = "brown_steed"
@@ -71,6 +72,7 @@ func _init_defaults() -> void:
 	total_wins = 0
 	total_kills = 0
 	pve_cleared = {}
+	pve_grades = {}
 	hero_tech = {}
 	for hid in HeroCatalog.HERO_IDS:
 		hero_tech[hid] = {"offense": 0, "vanguard": 0}
@@ -216,7 +218,19 @@ func apply_to_player_body(body: KnightBody) -> void:
 	body.mount_coat_color = bon["coat_color"]
 
 
-func record_match_result(mode_id: String, won: bool, kills_earned: int) -> Dictionary:
+static func _grade_rank(g: String) -> int:
+	match g:
+		"S":
+			return 3
+		"A":
+			return 2
+		"B":
+			return 1
+		_:
+			return 0
+
+
+func record_match_result(mode_id: String, won: bool, kills_earned: int, pve_grade: String = "") -> Dictionary:
 	total_matches += 1
 	total_kills += maxi(0, kills_earned)
 	if won:
@@ -236,6 +250,10 @@ func record_match_result(mode_id: String, won: bool, kills_earned: int) -> Dicti
 				gold_gain = base_rew
 			else:
 				gold_gain = int(round(float(base_rew) * 0.45))
+			if not pve_grade.is_empty():
+				var prev := str(pve_grades.get(mode_id, ""))
+				if _grade_rank(pve_grade) > _grade_rank(prev):
+					pve_grades[mode_id] = pve_grade
 		else:
 			gold_gain = 40
 	else:
@@ -271,13 +289,14 @@ func record_match_result(mode_id: String, won: bool, kills_earned: int) -> Dicti
 
 func to_dict() -> Dictionary:
 	return {
-		"version": 1,
+		"version": 2,
 		"gold": gold,
 		"trophies": trophies,
 		"total_matches": total_matches,
 		"total_wins": total_wins,
 		"total_kills": total_kills,
 		"pve_cleared": pve_cleared,
+		"pve_grades": pve_grades,
 		"hero_tech": hero_tech,
 		"mount_stars": mount_stars,
 		"equipped_mount": equipped_mount,
@@ -297,6 +316,8 @@ func from_dict(d: Dictionary) -> void:
 	total_kills = int(d.get("total_kills", 0))
 	if d.get("pve_cleared") is Dictionary:
 		pve_cleared = d["pve_cleared"].duplicate()
+	if d.get("pve_grades") is Dictionary:
+		pve_grades = d["pve_grades"].duplicate()
 	if d.get("hero_tech") is Dictionary:
 		var ht: Dictionary = d["hero_tech"]
 		for hid in ht.keys():

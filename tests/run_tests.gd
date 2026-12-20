@@ -69,12 +69,22 @@ func _process(_delta: float) -> bool:
 			_boot_ctrl.arena != null
 			and _boot_ctrl.vfx != null
 			and _boot_ctrl.hud != null
+			and _boot_ctrl.hud.main_lobby != null
 			and _boot_ctrl.sfx != null
 			and _boot_ctrl.camera != null
 			and _boot_ctrl.meta != null
 			and _boot_ctrl.net_sync != null,
-			"All scene subsystems ready (including MetaProgression and NetSync)"
+			"All scene subsystems ready (including MainLobby, MetaProgression, and NetSync)"
 		)
+		_assert(_boot_ctrl.in_lobby and _boot_ctrl.hud.main_lobby.visible, "BattleController launches directly into MainLobby")
+		for tab_id in ["play", "campaign", "knights", "stable", "forge", "road", "lan"]:
+			_boot_ctrl.hud.main_lobby.show_lobby(tab_id)
+			_assert(_boot_ctrl.hud.main_lobby.current_tab == tab_id, "MainLobby renders tab '%s' cleanly" % tab_id)
+		_boot_ctrl.start_match_from_lobby(ModeCatalog.MODE_EIGHT_KILL, "hook")
+		_assert(not _boot_ctrl.in_lobby and not _boot_ctrl.hud.main_lobby.visible, "start_match_from_lobby transitions smoothly into battle")
+		_boot_ctrl.hud.show_pve_dialogue("校场总教官", "hook", "测试对白", "intro")
+		_boot_ctrl.hud.show_ult_cutin("hook", "无畏冲锋")
+		_assert(_boot_ctrl.hud._dialogue_panel.visible and _boot_ctrl.hud._cutin_panel.visible, "PvE Story Dialogue and Ult Cut-In banners display cleanly")
 		_boot_ctrl.session.skip_countdown()
 	elif _boot_frames == 6 and _boot_ctrl != null:
 		_assert(_boot_ctrl.session.phase == PinballConstants.PHASE_PLAYING, "Live scene enters playing phase")
@@ -1056,6 +1066,12 @@ func _count_meshes(node: Node) -> int:
 
 
 func _test_all_10_hero_3d_rigs() -> void:
+	# Verify cel-shaded ink outline shader material
+	var outline_m := KnightMountBuilder.get_ink_outline_mat()
+	_assert(outline_m != null and outline_m.shader != null, "3D cel-shaded ink outline ShaderMaterial compiles cleanly")
+	var sample_mat := KnightMountBuilder.make_mat(Color(0.8, 0.2, 0.2))
+	_assert(sample_mat.next_pass == outline_m and sample_mat.diffuse_mode == BaseMaterial3D.DIFFUSE_TOON, "Hero PBR materials apply DIFFUSE_TOON + inverted-hull ink outline")
+
 	for hid in HeroCatalog.HERO_IDS:
 		var b := KnightBody.create(10, "red", 1, true, Vector2(15.0, 10.0), Vector2.RIGHT, hid)
 		b.vel = Vector2(7.5, 0.0)
@@ -1080,6 +1096,39 @@ func _test_all_10_hero_3d_rigs() -> void:
 		if hid != "nail" and hid != "well":
 			_assert(rig._cape_pivot != null and rig._cape_pivot.rotation.z < -0.1, "Hero '%s' animates fluttering cape/scarf" % hid)
 		rig.free()
+
+	# Verify all 11 PvE chapter stories, unique Ch1 flag mechanic, Ch3 heal font, and S-grade rating
+	for cid in PveCampaignMode.PVE_IDS:
+		var st := PveCampaignMode.get_chapter_story(cid)
+		_assert(not str(st.get("intro_line", "")).is_empty() and not str(st.get("mechanic_id", "")).is_empty(), "PvE story & mechanic defined for %s" % cid)
+	var ch1 := MatchSession.new("pve_ch1", 911, "hook")
+	ch1.skip_countdown()
+	ch1.opening_charge_remain = 0.0
+	_assert(ch1.pve_campaign.targets.size() == 3, "PvE Ch1 spawns 3 Battle Flags for flag_rally mechanic")
+	ch1.step(1.0 / 60.0, {"has_aim": false, "aim": Vector2.RIGHT, "skill_press": 0, "confirm_release": false, "cancel_aim": false})
+	var evs := ch1.drain_events()
+	var saw_dlg := false
+	for ev in evs:
+		if ev.get("kind", "") == "pve_dialogue":
+			saw_dlg = true
+	_assert(saw_dlg, "PvE Ch1 emits opening Boss pve_dialogue event")
+	_assert(PveCampaignMode.compute_grade(ch1.player_body, 30.0) == "S", "PvE S-grade awarded for fast high-HP clear")
+
+	var ch3 := MatchSession.new("pve_ch3", 913, "chain")
+	ch3.skip_countdown()
+	var ch3_boss := ch3.pve_campaign.get_boss(ch3.bodies)
+	ch3_boss.hp = ch3_boss.max_hp - 100.0
+	var hp_pre := ch3_boss.hp
+	for _i in range(30):
+		ch3.step(1.0 / 60.0, {"has_aim": false, "aim": Vector2.RIGHT, "skill_press": 0, "confirm_release": false, "cancel_aim": false})
+	_assert(ch3_boss.hp > hp_pre + 5.0, "PvE Ch3 heal_font regenerates Boss HP while fonts stand")
+
+	# Verify NetSync LAN host creation & cleanup
+	var ns := NetSync.new()
+	var err := ns.host_lan_server(24689)
+	_assert(err == OK and ns.is_active and ns.is_host and ns.get_status_text().contains("24689"), "NetSync LAN host starts cleanly on port 24689")
+	ns.close()
+	_assert(not ns.is_active, "NetSync LAN host closes cleanly")
 
 
 

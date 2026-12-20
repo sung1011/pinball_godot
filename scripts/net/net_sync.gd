@@ -12,8 +12,13 @@ const MAX_PEERS: int = 8
 
 var peer: ENetMultiplayerPeer = null
 var is_host: bool = false
+var is_active: bool = false
+var bound_port: int = DEFAULT_PORT
+var remote_host_ip: String = "127.0.0.1"
 var frame_index: int = 0
+var last_checksum: int = 0
 var remote_inputs: Dictionary = {} # frame -> Dictionary(unit_id -> sample)
+var connected_peers: Array[int] = []
 
 
 static func compute_state_checksum(session: MatchSession) -> int:
@@ -98,6 +103,15 @@ func host_lan_server(port: int = DEFAULT_PORT) -> Error:
 	var err := peer.create_server(port, MAX_PEERS)
 	if err == OK:
 		is_host = true
+		is_active = true
+		bound_port = port
+		peer.peer_connected.connect(func(pid: int) -> void:
+			if not connected_peers.has(pid):
+				connected_peers.append(pid)
+		)
+		peer.peer_disconnected.connect(func(pid: int) -> void:
+			connected_peers.erase(pid)
+		)
 	else:
 		peer = null
 	return err
@@ -109,9 +123,53 @@ func join_lan_server(address: String, port: int = DEFAULT_PORT) -> Error:
 	var err := peer.create_client(address, port)
 	if err == OK:
 		is_host = false
+		is_active = true
+		remote_host_ip = address
+		bound_port = port
+		peer.peer_connected.connect(func(pid: int) -> void:
+			if not connected_peers.has(pid):
+				connected_peers.append(pid)
+		)
+		peer.peer_disconnected.connect(func(pid: int) -> void:
+			connected_peers.erase(pid)
+		)
 	else:
 		peer = null
 	return err
+
+
+func poll_and_exchange(unit_id: int, local_sample: Dictionary, session: MatchSession = null) -> void:
+	if not is_active or peer == null:
+		return
+	peer.poll()
+	frame_index += 1
+	if session != null and frame_index % 30 == 0:
+		last_checksum = compute_state_checksum(session)
+	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		var pkt := pack_input(frame_index, unit_id, local_sample)
+		peer.set_target_peer(MultiplayerPeer.TARGET_PEER_BROADCAST)
+		peer.put_packet(pkt)
+		while peer.get_available_packet_count() > 0:
+			var raw := peer.get_packet()
+			var dec := unpack_input(raw)
+			if not dec.is_empty():
+				var f: int = int(dec["frame"])
+				if not remote_inputs.has(f):
+					remote_inputs[f] = {}
+				remote_inputs[f][int(dec["unit_id"])] = dec["sample"]
+
+
+func get_status_text() -> String:
+	if not is_active or peer == null:
+		return "离线单机模式 · 随时可创建或加入局域网房间"
+	var st := peer.get_connection_status()
+	if is_host:
+		return "🟢 房主运行中 (端口 %d) · 已连入骑士：%d 名 · 校验 0x%08X" % [bound_port, connected_peers.size(), last_checksum]
+	if st == MultiplayerPeer.CONNECTION_CONNECTED:
+		return "🟢 已连接房主 %s:%d · 帧 #%d · 校验 0x%08X" % [remote_host_ip, bound_port, frame_index, last_checksum]
+	if st == MultiplayerPeer.CONNECTION_CONNECTING:
+		return "🟡 正在连接房主 %s:%d ..." % [remote_host_ip, bound_port]
+	return "🔴 连接已断开"
 
 
 func close() -> void:
@@ -119,5 +177,8 @@ func close() -> void:
 		peer.close()
 		peer = null
 	is_host = false
+	is_active = false
 	frame_index = 0
+	last_checksum = 0
 	remote_inputs.clear()
+	connected_peers.clear()

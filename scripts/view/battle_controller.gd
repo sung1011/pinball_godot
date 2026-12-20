@@ -19,6 +19,10 @@ var meta: MetaProgression
 var net_sync: NetSync
 var _knight_views: Dictionary = {} # body_id -> Knight3D
 
+var in_lobby: bool = true
+var _lobby_orbit_angle: float = 0.0
+var _last_player_ult: float = 0.0
+
 var _camera_mode: int = 0 # 0: 2.5D全景, 1: 2.5D跟随, 2: 俯视
 var _angled_camera: bool = true
 var _cam_follow_pos: Vector2 = PinballConstants.CONTROL_CENTER
@@ -43,11 +47,13 @@ func _ready() -> void:
 	_connect_hud()
 	if hud.meta_modals != null:
 		hud.meta_modals.bind_meta(meta, session.player_hero_id)
+	if hud.main_lobby != null:
+		hud.main_lobby.bind_context(meta, net_sync, session.player_hero_id, session.mode)
+		hud.main_lobby.show_lobby("play")
 	_apply_camera_transform(Vector3.ZERO, 0.0)
 	hud.refresh_hero_ui(session.player_hero_id)
 	_sync_camera_label()
 	hud.set_mute_label(sfx.muted)
-	hud.push_toast("骑士冲杀 2.5D v1.0 已就绪！C 英雄 · M 玩法 · P 战役 · U 养成 · T 触控 · V 镜头", BattleHud.GOLD)
 
 
 func _spawn_knight_views() -> void:
@@ -74,6 +80,7 @@ func _connect_hud() -> void:
 	hud.mode_toggle_requested.connect(func() -> void: hud.toggle_mode_picker())
 	hud.camera_toggle_requested.connect(_toggle_camera)
 	hud.restart_requested.connect(_restart_match)
+	hud.lobby_requested.connect(func() -> void: open_lobby("play"))
 	hud.mute_toggled.connect(func() -> void:
 		sfx.muted = not sfx.muted
 		hud.set_mute_label(sfx.muted)
@@ -84,6 +91,70 @@ func _connect_hud() -> void:
 	if hud.meta_modals != null:
 		hud.meta_modals.pve_chapter_selected.connect(_select_pve_chapter)
 		hud.meta_modals.meta_updated.connect(_on_meta_updated)
+	if hud.main_lobby != null:
+		hud.main_lobby.start_match_requested.connect(start_match_from_lobby)
+		hud.main_lobby.hero_preview_changed.connect(_on_lobby_hero_preview)
+		hud.main_lobby.meta_changed.connect(_on_meta_updated)
+		hud.main_lobby.lan_host_requested.connect(_on_lan_host)
+		hud.main_lobby.lan_join_requested.connect(_on_lan_join)
+		hud.main_lobby.lan_close_requested.connect(_on_lan_close)
+		hud.main_lobby.lan_start_requested.connect(start_match_from_lobby)
+
+
+func open_lobby(tab: String = "play") -> void:
+	in_lobby = true
+	hud.close_modals()
+	if hud.main_lobby != null:
+		hud.main_lobby.bind_context(meta, net_sync, session.player_hero_id, session.mode)
+		hud.main_lobby.show_lobby(tab)
+
+
+func start_match_from_lobby(mode_id: String, hero_id: String) -> void:
+	in_lobby = false
+	if hud.main_lobby != null:
+		hud.main_lobby.hide_lobby()
+	vfx.clear_all()
+	session.set_player_hero(hero_id, false)
+	session.set_mode(mode_id)
+	_cam_follow_pos = session.player_body.pos
+	_last_player_ult = 0.0
+	_spawn_knight_views()
+	hud.refresh_hero_ui(session.player_hero_id)
+	if hud.meta_modals != null:
+		hud.meta_modals.bind_meta(meta, session.player_hero_id)
+	var minfo := ModeCatalog.get_mode_info(session.mode)
+	var hinfo := HeroCatalog.get_hero_info(session.player_hero_id)
+	hud.push_toast("⚔ %s 出征【%s】！" % [hinfo["title"], minfo["name"]], BattleHud.GOLD)
+
+
+func _on_lobby_hero_preview(hero_id: String) -> void:
+	session.set_player_hero(hero_id, true)
+	_spawn_knight_views()
+	hud.refresh_hero_ui(session.player_hero_id)
+	if hud.meta_modals != null:
+		hud.meta_modals.bind_meta(meta, session.player_hero_id)
+
+
+func _on_lan_host(port: int) -> void:
+	var err := net_sync.host_lan_server(port)
+	if err == OK:
+		hud.push_toast("🌐 局域网房间已创建（端口 %d）！" % port, BattleHud.GOLD)
+	else:
+		hud.push_toast("创建局域网房间失败（错误码 %d）" % int(err), BattleHud.RED_COL)
+
+
+func _on_lan_join(host_ip: String, port: int) -> void:
+	var target_ip := "127.0.0.1" if host_ip.is_empty() else host_ip
+	var err := net_sync.join_lan_server(target_ip, port)
+	if err == OK:
+		hud.push_toast("🔗 正在连接局域网房主 %s:%d ..." % [target_ip, port], BattleHud.GOLD)
+	else:
+		hud.push_toast("连接房主失败（错误码 %d）" % int(err), BattleHud.RED_COL)
+
+
+func _on_lan_close() -> void:
+	net_sync.close()
+	hud.push_toast("已关闭局域网联机连接，切回单机模式", BattleHud.PARCHMENT)
 
 
 func _select_hero(hero_id: String) -> void:
@@ -102,9 +173,13 @@ func _select_hero(hero_id: String) -> void:
 
 
 func _select_mode(mode_id: String) -> void:
+	in_lobby = false
+	if hud.main_lobby != null:
+		hud.main_lobby.hide_lobby()
 	vfx.clear_all()
 	session.set_mode(mode_id)
 	_cam_follow_pos = session.player_body.pos
+	_last_player_ult = 0.0
 	_spawn_knight_views()
 	hud.refresh_hero_ui(session.player_hero_id)
 	_pending_skill_press = 0
@@ -120,7 +195,7 @@ func _select_pve_chapter(chapter_id: String) -> void:
 
 func _on_meta_updated(toast_msg: String) -> void:
 	sfx.play("potion", -6.0, 0.05)
-	if session.phase == PinballConstants.PHASE_COUNTDOWN:
+	if in_lobby or session.phase == PinballConstants.PHASE_COUNTDOWN:
 		vfx.clear_all()
 		session.restart()
 		_spawn_knight_views()
@@ -145,9 +220,13 @@ func _cycle_hero(dir: int) -> void:
 
 
 func _restart_match() -> void:
+	in_lobby = false
+	if hud.main_lobby != null:
+		hud.main_lobby.hide_lobby()
 	vfx.clear_all()
 	session.restart()
 	_cam_follow_pos = session.player_body.pos
+	_last_player_ult = 0.0
 	_spawn_knight_views()
 	hud.refresh_hero_ui(session.player_hero_id)
 	_pending_skill_press = 0
@@ -200,6 +279,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key_ev.keycode == KEY_U:
 			hud.toggle_meta_modal()
 			return
+		if key_ev.keycode == KEY_L:
+			if in_lobby:
+				start_match_from_lobby(session.mode, session.player_hero_id)
+			else:
+				open_lobby("play")
+			return
 		if key_ev.keycode == KEY_T:
 			if hud.meta_modals != null:
 				var on := hud.meta_modals.toggle_touch_joystick()
@@ -212,7 +297,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.toggle_help()
 			return
 		if key_ev.is_action_pressed("cancel_action"):
-			if hud.is_modal_open():
+			if in_lobby:
+				start_match_from_lobby(session.mode, session.player_hero_id)
+			elif hud.is_modal_open():
 				hud.close_modals()
 			elif session.phase == PinballConstants.PHASE_COUNTDOWN:
 				session.skip_countdown()
@@ -265,6 +352,11 @@ func _update_pointer_from_mouse() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if in_lobby:
+		if net_sync != null and net_sync.is_active:
+			net_sync.poll_and_exchange(session.player_body.id, {}, session)
+		return
+
 	_update_pointer_from_mouse()
 	var aim_vec := Vector2.ZERO
 	var has_aim := false
@@ -292,7 +384,18 @@ func _physics_process(delta: float) -> void:
 	_pending_confirm = false
 	_pending_cancel = false
 
+	if net_sync != null and net_sync.is_active:
+		net_sync.poll_and_exchange(session.player_body.id, sample, session)
+
 	session.step(delta, sample)
+	if session.player_body != null:
+		if _last_player_ult >= 99.0 and session.player_body.ult_energy < 15.0:
+			var hi := HeroCatalog.get_hero_info(session.player_hero_id)
+			var sks: Array = hi.get("skills", [])
+			var ult_name := str(sks[4].get("name", "必杀技")) if sks.size() >= 5 else "必杀技"
+			hud.show_ult_cutin(session.player_hero_id, ult_name)
+			sfx.play("bell_gong", -4.0, 0.03)
+		_last_player_ult = session.player_body.ult_energy
 	_process_session_events(session.drain_events())
 
 
@@ -305,7 +408,7 @@ func _process(delta: float) -> void:
 
 	var aim_dir := (_pointer_logic - session.player_body.pos).normalized() if (_pointer_valid and _pointer_logic.distance_squared_to(session.player_body.pos) > 0.04) else CombatDamage.spear_aim_dir(session.player_body)
 	var preview := session.get_player_aim_preview(aim_dir, _pointer_logic, _pointer_valid)
-	vfx.update_aim_telegraph(session.player_body, preview, _pointer_valid, _pointer_logic)
+	vfx.update_aim_telegraph(session.player_body, preview, _pointer_valid and not in_lobby, _pointer_logic)
 	vfx.update_active_chains(session)
 	vfx.tick(session, delta)
 
@@ -334,6 +437,14 @@ func _apply_camera_transform(shake_offset: Vector3, dt: float = 0.0) -> void:
 		return
 	var cx := PinballConstants.MAP_WIDTH * 0.5
 	var cz := PinballConstants.MAP_HEIGHT * 0.5
+	if in_lobby:
+		_lobby_orbit_angle += dt * 0.14
+		var ox := cx + sin(_lobby_orbit_angle) * 5.2
+		var oz := cz + 18.6 + cos(_lobby_orbit_angle) * 2.0
+		camera.fov = 38.0
+		camera.position = Vector3(ox, 20.5, oz)
+		camera.look_at(Vector3(cx, 0.8, cz), Vector3.UP)
+		return
 	if _camera_mode == 1 and session != null and session.player_body != null:
 		var target := session.player_body.pos
 		if dt > 0.0:
@@ -557,6 +668,13 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 			"pve_banner":
 				sfx.play("bell_gong", -4.0, 0.02)
 				hud.push_toast(str(ev.get("text", "")), BattleHud.GOLD)
+			"pve_dialogue":
+				hud.show_pve_dialogue(
+					str(ev.get("speaker", "首领")),
+					str(ev.get("hero_id", "hook")),
+					str(ev.get("line", "")),
+					str(ev.get("mood", "intro"))
+				)
 			"respawn":
 				hud.push_toast("%s 重返战场" % ev["label"], BattleHud.PARCHMENT)
 			"match_point":
@@ -569,15 +687,19 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 				sfx.play("knockout", -2.0, 0.0)
 				if meta != null and session != null and session.player_body != null:
 					var won := session.winner == session.player_body.team
-					var rew := meta.record_match_result(session.mode, won, session.player_body.kills)
+					var pve_g := session.pve_campaign.last_grade if ModeCatalog.is_pve_mode(session.mode) and won else ""
+					var rew := meta.record_match_result(session.mode, won, session.player_body.kills, pve_g)
 					if hud.meta_modals != null:
 						hud.meta_modals.bind_meta(meta, session.player_hero_id)
+					if hud.main_lobby != null:
+						hud.main_lobby.bind_context(meta, net_sync, session.player_hero_id, session.mode)
 					var g_gain: int = int(rew.get("gold_gain", 0))
 					var t_delta: int = int(rew.get("trophy_delta", 0))
 					var first_str := " [首通赏金!]" if bool(rew.get("first_clear", false)) else ""
+					var grade_str := " [%s级]" % pve_g if not pve_g.is_empty() else ""
 					var t_str := ""
 					if t_delta > 0:
 						t_str = " · 奖杯 +%d" % t_delta
 					elif t_delta < 0:
 						t_str = " · 奖杯 %d" % t_delta
-					hud.push_toast("🏆 结算奖励：+%d 金币%s%s" % [g_gain, t_str, first_str], BattleHud.GOLD)
+					hud.push_toast("🏆 结算奖励：+%d 金币%s%s%s" % [g_gain, t_str, grade_str, first_str], BattleHud.GOLD)

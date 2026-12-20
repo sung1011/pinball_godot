@@ -69,8 +69,8 @@ func setup(body: KnightBody) -> void:
 	_build_rig(body, info)
 
 
-func _mat(col: Color, rough: float = 0.55, metal: float = 0.1, em_col: Color = Color.BLACK, em_e: float = 0.0, alpha: bool = false) -> StandardMaterial3D:
-	return KnightMountBuilder.make_mat(col, rough, metal, em_col, em_e, alpha)
+func _mat(col: Color, rough: float = 0.55, metal: float = 0.1, em_col: Color = Color.BLACK, em_e: float = 0.0, alpha: bool = false, use_outline: bool = true) -> StandardMaterial3D:
+	return KnightMountBuilder.make_mat(col, rough, metal, em_col, em_e, alpha, use_outline)
 
 
 func _build_rig(body: KnightBody, _info: Dictionary) -> void:
@@ -231,7 +231,7 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	hfm.size = Vector2(1.56, 0.14)
 	_hp_fill.mesh = hfm
 	var hp_col := Color(0.24, 0.86, 0.42) if _is_player else (_base_barding_color.lightened(0.15))
-	_hp_fill_mat = _mat(hp_col, 1.0, 0.0, hp_col, 0.45, false)
+	_hp_fill_mat = _mat(hp_col, 1.0, 0.0, hp_col, 0.45, false, false)
 	_hp_fill_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_hp_fill_mat.no_depth_test = true
 	_hp_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -243,7 +243,7 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	var sfm := QuadMesh.new()
 	sfm.size = Vector2(1.56, 0.07)
 	_shield_fill.mesh = sfm
-	var sf_mat := _mat(Color(0.32, 0.90, 1.0), 1.0, 0.0, Color(0.32, 0.90, 1.0), 0.6, false)
+	var sf_mat := _mat(Color(0.32, 0.90, 1.0), 1.0, 0.0, Color(0.32, 0.90, 1.0), 0.6, false, false)
 	sf_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	sf_mat.no_depth_test = true
 	sf_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
