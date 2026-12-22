@@ -51,10 +51,11 @@
 ### ✅ Phase 3 — 独立主大厅、局外养成、3D 卡通描边、移动端触控与局域网联机（v1.0.0）
 - [x] **7 标签独立启动主大厅（`MainLobby`，`L` 键随时返回）**：启动呈现 3D 环绕全景球场之上的 `出战大厅` / `骑士战役` / `骑士团 & 科技树（全 10 英雄图鉴）` / `皇家马厩` / `铁匠铺` / `荣耀与悬赏` / `局域网联机` 完整大厅，并新增局内 **英雄必杀特写横幅（Ult Cut-In）**
 - [x] **局外养成与持久化存档（`MetaProgression` + `user://save.json`）**：荣耀 7 段位、3 项每日悬赏、全 10 英雄双分支科技树、皇家马厩 6 匹战马（1★–3★ 合成与 3D 毛色染色）、铁匠铺 3 槽 × 5 阶锻造及 PvE 最佳评级存档
-- [x] **3D 卡通描边视觉精修**：
-  - `KnightMountBuilder` + `KnightRiderBuilder` 全 10 英雄定制 3D 坐骑、面容发饰与副手、飘扬披风、动态羽翼、自转饰件、10 把标志性武器，并全部应用 `DIFFUSE_TOON` + 反转法线黑墨描边 `next_pass` Shader
-  - `Arena3D` 场地边缘 160 丛低多边形草簇 `MultiMeshInstance3D` 单 DrawCall 渲染
-  - `Knight3D` Boss 巨型缩放、暗金首领甲、永久旋转金冠（Boss & 4★+ 赏金王）
+- [x] **Blender 4.0 雕刻级 3D 模型与 PBR 微表面材质全面重制**：
+  - `tools/blender/`（`mesh_kit.py` / `build_heroes_glb.py` / `build_arena_props_glb.py`）生成全 10 位英雄关节 `.glb` 模型（`assets/models/heroes/hero_*.glb`）与 6 类中世纪战场机关 `.glb` 模型（`assets/models/props/*.glb`），完美保留 `NeckPivot` / `TailPivot` / `LegFL..HR` / `WingL/R` / `CapePivot` / `OrnamentSpin` / `WeaponRoot` 全部骨骼节点
+  - `BattleMaterials`（`scripts/view/battle_materials.gd`）程序化合成 6 类无缝 `FastNoiseLite` 微表面法线贴图（`metal` / `cloth` / `organic` / `wood` / `stone` / `turf`），叠加 `DIFFUSE_TOON` + `SPECULAR_TOON` + 缘光（Rim）+ 反转法线黑墨描边 `ShaderMaterial`，并驱动阵营披挂色、皇家马厩毛色染色、Boss 暗金甲与武器尖端充能发光
+  - `Arena3D` 场地草皮/石墙/橡木栏/旗帜全部接入 `BattleMaterials` 微表面法线，关键机关切换为 Blender 雕刻 `.glb`，边缘保留 160 丛低多边形草簇 `MultiMeshInstance3D` 单 DrawCall 渲染
+  - `Knight3D` 优先加载 Blender `.glb` 英雄与雕刻金冠，并保留程序化模型作为优雅降级方案
 - [x] **移动端触控适配**：左下角虚拟触控瞄准摇杆（`T` 键 / 工具栏一键开启），直接接入 `BattleController` 瞄准输入
 - [x] **局域网联机大厅 + 帧同步（`NetSync` + `MainLobby` 联机页）**：内置创建/加入 `ENetMultiplayerPeer` 局域网房间界面、24 字节紧凑二进制输入帧实时收发与 FNV-1a 全场确定性状态校验码
 
@@ -63,4 +64,4 @@
 ## 3. 自动化验证状态
 
 - **测试套件**：`tests/run_tests.gd`（Godot 4.8 Headless）
-- **当前结果**：**`Passed: 243 | Failed: 0`**（覆盖坐标映射、四大底盘、物理碰撞、战马步态、全 10 英雄技能与卡通描边 3D 骨架、全 12 玩法、11 关 PvE 专属机制与对白评级、7 标签主大厅、必杀特写、局外养成持久化存档、ENet 局域网联机主机及 `main.tscn` 全场景实时切换）
+- **当前结果**：**`Passed: 270 | Failed: 0`**（覆盖坐标映射、四大底盘、物理碰撞、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 微表面法线/卡通描边、Arena3D 道具 GLB、全 12 玩法、11 关 PvE 专属机制与对白评级、7 标签主大厅、必杀特写、局外养成持久化存档、ENet 局域网联机主机及 `main.tscn` 全场景实时切换）

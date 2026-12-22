@@ -11,27 +11,8 @@ extends RefCounted
 ## Local coordinate convention: +X forward, +Y up, -Z left (shield), +Z right (weapon).
 
 
-static var _ink_outline_mat: ShaderMaterial = null
-
-
 static func get_ink_outline_mat() -> ShaderMaterial:
-	if _ink_outline_mat == null:
-		var sh := Shader.new()
-		sh.code = """
-shader_type spatial;
-render_mode cull_front, unshaded, shadows_disabled, fog_disabled;
-uniform vec4 outline_color : source_color = vec4(0.11, 0.08, 0.07, 1.0);
-uniform float outline_width = 0.022;
-void vertex() {
-	VERTEX += NORMAL * outline_width;
-}
-void fragment() {
-	ALBEDO = outline_color.rgb;
-}
-"""
-		_ink_outline_mat = ShaderMaterial.new()
-		_ink_outline_mat.shader = sh
-	return _ink_outline_mat
+	return BattleMaterials.get_ink_outline_mat()
 
 
 static func make_mat(col: Color, rough: float = 0.55, metal: float = 0.08, em_col: Color = Color.BLACK, em_e: float = 0.0, alpha: bool = false, use_outline: bool = true) -> StandardMaterial3D:

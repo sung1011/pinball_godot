@@ -6,6 +6,8 @@ extends Node3D
 ## animated wooden starting stall gates, Control Point pillars & moving Tug-of-War Altar + Bronze Bell,
 ## and Eight-Kill jousting posts + levitating 3D Chalice/Rune pickups.
 
+static var _prop_glb_cache: Dictionary = {}
+
 var _stalls_root: Node3D
 var _pillars_root: Node3D
 var _posts_root: Node3D
@@ -14,10 +16,10 @@ var _altar_ring_node: Node3D
 var _altar_ring_mat: StandardMaterial3D
 var _altar_disc_mat: StandardMaterial3D
 var _altar_bell_pivot: Node3D
-var _altar_bell_mat: StandardMaterial3D
+var _altar_bell_mats: Array[StandardMaterial3D] = []
 var _potion_root: Node3D
-var _potion_crystal: MeshInstance3D
-var _potion_crystal_mat: StandardMaterial3D
+var _potion_crystal: Node3D
+var _potion_crystal_mats: Array[StandardMaterial3D] = []
 var _potion_ring_mat: StandardMaterial3D
 var _warn_root: Node3D
 var _warn_ring: MeshInstance3D
@@ -31,8 +33,9 @@ var _polo_ball_mat: StandardMaterial3D
 var _polo_fire_ring: MeshInstance3D
 var _rally_root: Node3D
 var _pinball_root: Node3D
-var _pinball_bumper_nodes: Array[MeshInstance3D] = []
+var _pinball_bumper_nodes: Array[Node3D] = []
 var _pinball_shrine_mat: StandardMaterial3D
+var loaded_prop_glbs: int = 0
 
 var _stall_open_t: float = 0.0
 var _bell_wobble: float = 0.0
@@ -54,18 +57,26 @@ func _ready() -> void:
 	_build_potion_nodes()
 
 
-func _make_mat(color: Color, roughness: float = 0.72, metallic: float = 0.0, emission_col: Color = Color.BLACK, emission_energy: float = 0.0, transparent: bool = false) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = roughness
-	mat.metallic = metallic
-	if emission_energy > 0.0:
-		mat.emission_enabled = true
-		mat.emission = emission_col
-		mat.emission_energy_multiplier = emission_energy
-	if transparent:
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	return mat
+func _instantiate_prop_glb(prop_name: String, with_outline: bool = true) -> Dictionary:
+	var scene: PackedScene = _prop_glb_cache.get(prop_name)
+	if scene == null:
+		var path := "res://assets/models/props/%s.glb" % prop_name
+		if ResourceLoader.exists(path):
+			var res := ResourceLoader.load(path)
+			if res is PackedScene:
+				scene = res
+				_prop_glb_cache[prop_name] = scene
+	if scene != null:
+		var inst := scene.instantiate() as Node3D
+		if inst != null:
+			loaded_prop_glbs += 1
+			var mats := BattleMaterials.enhance_prop_glb(inst, with_outline)
+			return {"node": inst, "mats": mats}
+	return {}
+
+
+func _make_mat(color: Color, roughness: float = 0.72, metallic: float = 0.0, emission_col: Color = Color.BLACK, emission_energy: float = 0.0, transparent: bool = false, surface_kind: String = "", uv_scale: float = 2.5) -> StandardMaterial3D:
+	return BattleMaterials.make_arena_mat(color, surface_kind, roughness, metallic, emission_col, emission_energy, transparent, uv_scale)
 
 
 func _build_environment() -> void:
@@ -117,7 +128,7 @@ func _build_ground_and_markings() -> void:
 	var outer_mesh := BoxMesh.new()
 	outer_mesh.size = Vector3(w + 56.0, 0.6, h + 44.0)
 	outer.mesh = outer_mesh
-	outer.material_override = _make_mat(Color(0.24, 0.36, 0.21), 0.92)
+	outer.material_override = _make_mat(Color(0.24, 0.36, 0.21), 0.92, 0.0, Color.BLACK, 0.0, false, "turf", 0.35)
 	outer.position = Vector3(cx, -0.36, cz)
 	add_child(outer)
 
@@ -126,15 +137,15 @@ func _build_ground_and_markings() -> void:
 	var plinth_mesh := BoxMesh.new()
 	plinth_mesh.size = Vector3(w + 2.4, 0.24, h + 2.4)
 	plinth.mesh = plinth_mesh
-	plinth.material_override = _make_mat(Color(0.50, 0.46, 0.39), 0.84)
+	plinth.material_override = _make_mat(Color(0.50, 0.46, 0.39), 0.82, 0.04, Color.BLACK, 0.0, false, "stone", 0.65)
 	plinth.position = Vector3(cx, -0.14, cz)
 	add_child(plinth)
 
-	# Alternating mowed medieval tournament turf stripes.
+	# Alternating mowed medieval tournament turf stripes with subtle normal grain.
 	var stripe_count := 12
 	var stripe_w := w / float(stripe_count)
-	var grass_a := _make_mat(Color(0.32, 0.52, 0.24), 0.88)
-	var grass_b := _make_mat(Color(0.28, 0.47, 0.21), 0.88)
+	var grass_a := _make_mat(Color(0.32, 0.52, 0.24), 0.86, 0.0, Color.BLACK, 0.0, false, "turf", 0.55)
+	var grass_b := _make_mat(Color(0.28, 0.47, 0.21), 0.86, 0.0, Color.BLACK, 0.0, false, "turf", 0.55)
 	for i in range(stripe_count):
 		var strip := MeshInstance3D.new()
 		var sm := PlaneMesh.new()
@@ -229,11 +240,11 @@ func _build_perimeter_walls() -> void:
 	var wall_h := 1.15
 	var wall_t := 0.55
 
-	var stone_mat := _make_mat(Color(0.56, 0.52, 0.45), 0.78)
-	var timber_mat := _make_mat(Color(0.42, 0.26, 0.14), 0.72)
-	var gold_mat := _make_mat(Color(0.86, 0.69, 0.25), 0.32, 0.75)
-	var red_cloth := _make_mat(Color(0.82, 0.19, 0.16), 0.65)
-	var blue_cloth := _make_mat(Color(0.18, 0.40, 0.84), 0.65)
+	var stone_mat := _make_mat(Color(0.56, 0.52, 0.45), 0.78, 0.04, Color.BLACK, 0.0, false, "stone", 1.2)
+	var timber_mat := _make_mat(Color(0.42, 0.26, 0.14), 0.72, 0.04, Color.BLACK, 0.0, false, "wood", 1.5)
+	var gold_mat := _make_mat(Color(0.86, 0.69, 0.25), 0.30, 0.80, Color.BLACK, 0.0, false, "metal", 2.0)
+	var red_cloth := _make_mat(Color(0.82, 0.19, 0.16), 0.65, 0.04, Color.BLACK, 0.0, false, "cloth", 2.5)
+	var blue_cloth := _make_mat(Color(0.18, 0.40, 0.84), 0.65, 0.04, Color.BLACK, 0.0, false, "cloth", 2.5)
 
 	# Straight North & South walls
 	var h_len := w - cr * 2.0
@@ -393,47 +404,51 @@ func _build_control_props() -> void:
 		group.position = PinballConstants.logic_to_world(p, 0.0)
 		_pillars_root.add_child(group)
 
-		var body := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(PinballConstants.PILLAR_WIDTH - PinballConstants.PILLAR_HEIGHT, 1.35, PinballConstants.PILLAR_HEIGHT)
-		body.mesh = bm
-		body.material_override = pillar_stone
-		body.position.y = 0.675
-		group.add_child(body)
+		var glb_p := _instantiate_prop_glb("stone_pillar", true)
+		if not glb_p.is_empty():
+			group.add_child(glb_p["node"])
+		else:
+			var body := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(PinballConstants.PILLAR_WIDTH - PinballConstants.PILLAR_HEIGHT, 1.35, PinballConstants.PILLAR_HEIGHT)
+			body.mesh = bm
+			body.material_override = pillar_stone
+			body.position.y = 0.675
+			group.add_child(body)
 
-		for end_x in [-0.5, 0.5]:
-			var cyl := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = PinballConstants.PILLAR_HEIGHT * 0.5
-			cm.bottom_radius = PinballConstants.PILLAR_HEIGHT * 0.5
-			cm.height = 1.35
-			cyl.mesh = cm
-			cyl.material_override = pillar_stone
-			cyl.position = Vector3(end_x, 0.675, 0.0)
-			group.add_child(cyl)
+			for end_x in [-0.5, 0.5]:
+				var cyl := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = PinballConstants.PILLAR_HEIGHT * 0.5
+				cm.bottom_radius = PinballConstants.PILLAR_HEIGHT * 0.5
+				cm.height = 1.35
+				cyl.mesh = cm
+				cyl.material_override = pillar_stone
+				cyl.position = Vector3(end_x, 0.675, 0.0)
+				group.add_child(cyl)
 
-		var band := MeshInstance3D.new()
-		var bnd := BoxMesh.new()
-		bnd.size = Vector3(PinballConstants.PILLAR_WIDTH + 0.06, 0.16, PinballConstants.PILLAR_HEIGHT + 0.06)
-		band.mesh = bnd
-		band.material_override = iron_band
-		band.position.y = 1.32
-		group.add_child(band)
+			var band := MeshInstance3D.new()
+			var bnd := BoxMesh.new()
+			bnd.size = Vector3(PinballConstants.PILLAR_WIDTH + 0.06, 0.16, PinballConstants.PILLAR_HEIGHT + 0.06)
+			band.mesh = bnd
+			band.material_override = iron_band
+			band.position.y = 1.32
+			group.add_child(band)
 
-		var orb := MeshInstance3D.new()
-		var om := SphereMesh.new()
-		om.radius = 0.22
-		orb.mesh = om
-		orb.material_override = gold_cap
-		orb.position.y = 1.56
-		group.add_child(orb)
+			var orb := MeshInstance3D.new()
+			var om := SphereMesh.new()
+			om.radius = 0.22
+			orb.mesh = om
+			orb.material_override = gold_cap
+			orb.position.y = 1.56
+			group.add_child(orb)
 
 	# Tug-of-war Altar rail & moving ring + bronze bell
 	_altar_root = Node3D.new()
 	add_child(_altar_root)
 
 	var rail_len := PinballConstants.ALTAR_RAIL_HALF_SPAN * 2.0
-	var rail_mat := _make_mat(Color(0.32, 0.34, 0.38), 0.42, 0.72)
+	var rail_mat := _make_mat(Color(0.32, 0.34, 0.38), 0.42, 0.72, Color.BLACK, 0.0, false, "metal", 2.0)
 	for dz in [-0.45, 0.45]:
 		var rail := MeshInstance3D.new()
 		var rm := BoxMesh.new()
@@ -458,7 +473,7 @@ func _build_control_props() -> void:
 		marker.position = Vector3(end_info["x"], 0.07, PinballConstants.CONTROL_CENTER.y)
 		_altar_root.add_child(marker)
 
-	# Moving Altar Ring & Bronze Bell
+	# Moving Altar Ring & Sculpted Blender Bronze Bell
 	_altar_ring_node = Node3D.new()
 	_altar_ring_node.position = PinballConstants.logic_to_world(PinballConstants.CONTROL_CENTER, 0.0)
 	_altar_root.add_child(_altar_ring_node)
@@ -489,68 +504,78 @@ func _build_control_props() -> void:
 
 	_altar_bell_pivot = Node3D.new()
 	_altar_ring_node.add_child(_altar_bell_pivot)
+	_altar_bell_mats.clear()
 
-	_altar_bell_mat = _make_mat(Color(0.86, 0.64, 0.24), 0.26, 0.85, Color(1.0, 0.82, 0.30), 0.25)
-	var bell_base := MeshInstance3D.new()
-	var bbm := CylinderMesh.new()
-	bbm.top_radius = PinballConstants.ALTAR_BELL_RADIUS * 0.72
-	bbm.bottom_radius = PinballConstants.ALTAR_BELL_RADIUS
-	bbm.height = 1.45
-	bell_base.mesh = bbm
-	bell_base.position.y = 0.725
-	bell_base.material_override = _altar_bell_mat
-	_altar_bell_pivot.add_child(bell_base)
-
-	var bell_crown := MeshInstance3D.new()
-	var bcm := SphereMesh.new()
-	bcm.radius = 0.32
-	bell_crown.mesh = bcm
-	bell_crown.position.y = 1.56
-	bell_crown.material_override = _altar_bell_mat
-	_altar_bell_pivot.add_child(bell_crown)
+	var glb_bell := _instantiate_prop_glb("holy_bell", true)
+	if not glb_bell.is_empty():
+		var b_node: Node3D = glb_bell["node"]
+		var scale_f := PinballConstants.ALTAR_BELL_RADIUS / 1.05
+		b_node.scale = Vector3.ONE * scale_f
+		_altar_bell_pivot.add_child(b_node)
+		for bm in glb_bell["mats"]:
+			_altar_bell_mats.append(bm)
+	else:
+		var fb_mat := _make_mat(Color(0.86, 0.64, 0.24), 0.26, 0.85, Color(1.0, 0.82, 0.30), 0.25, false, "metal")
+		_altar_bell_mats.append(fb_mat)
+		var bell_base := MeshInstance3D.new()
+		var bbm := CylinderMesh.new()
+		bbm.top_radius = PinballConstants.ALTAR_BELL_RADIUS * 0.72
+		bbm.bottom_radius = PinballConstants.ALTAR_BELL_RADIUS
+		bbm.height = 1.45
+		bell_base.mesh = bbm
+		bell_base.position.y = 0.725
+		bell_base.material_override = fb_mat
+		_altar_bell_pivot.add_child(bell_base)
 
 
 func _build_eight_kill_props() -> void:
 	_posts_root = Node3D.new()
 	add_child(_posts_root)
 
-	var wood := _make_mat(Color(0.45, 0.28, 0.14), 0.72)
-	var iron := _make_mat(Color(0.32, 0.34, 0.38), 0.36, 0.82)
-	var gold := _make_mat(Color(0.92, 0.76, 0.26), 0.28, 0.85)
+	var wood := _make_mat(Color(0.45, 0.28, 0.14), 0.72, 0.04, Color.BLACK, 0.0, false, "wood")
+	var iron := _make_mat(Color(0.32, 0.34, 0.38), 0.36, 0.82, Color.BLACK, 0.0, false, "metal")
+	var gold := _make_mat(Color(0.92, 0.76, 0.26), 0.28, 0.85, Color.BLACK, 0.0, false, "metal")
 
 	for p in [PinballConstants.LEFT_JOUST_POST, PinballConstants.RIGHT_JOUST_POST]:
 		var node := Node3D.new()
 		node.position = PinballConstants.logic_to_world(p, 0.0)
 		_posts_root.add_child(node)
 
-		var post := MeshInstance3D.new()
-		var pm := CylinderMesh.new()
-		pm.top_radius = PinballConstants.EIGHT_KILL_POST_RADIUS * 0.92
-		pm.bottom_radius = PinballConstants.EIGHT_KILL_POST_RADIUS
-		pm.height = 1.65
-		post.mesh = pm
-		post.material_override = wood
-		post.position.y = 0.825
-		node.add_child(post)
+		var glb_post := _instantiate_prop_glb("joust_post", true)
+		if not glb_post.is_empty():
+			var p_node: Node3D = glb_post["node"]
+			var sc := PinballConstants.EIGHT_KILL_POST_RADIUS / 0.94
+			p_node.scale = Vector3(sc, 1.0, sc)
+			node.add_child(p_node)
+		else:
+			var post := MeshInstance3D.new()
+			var pm := CylinderMesh.new()
+			pm.top_radius = PinballConstants.EIGHT_KILL_POST_RADIUS * 0.92
+			pm.bottom_radius = PinballConstants.EIGHT_KILL_POST_RADIUS
+			pm.height = 1.65
+			post.mesh = pm
+			post.material_override = wood
+			post.position.y = 0.825
+			node.add_child(post)
 
-		for ring_y in [0.45, 1.25]:
-			var hoop := MeshInstance3D.new()
-			var hm := CylinderMesh.new()
-			hm.top_radius = PinballConstants.EIGHT_KILL_POST_RADIUS + 0.04
-			hm.bottom_radius = PinballConstants.EIGHT_KILL_POST_RADIUS + 0.04
-			hm.height = 0.14
-			hoop.mesh = hm
-			hoop.material_override = iron
-			hoop.position.y = ring_y
-			node.add_child(hoop)
+			for ring_y in [0.45, 1.25]:
+				var hoop := MeshInstance3D.new()
+				var hm := CylinderMesh.new()
+				hm.top_radius = PinballConstants.EIGHT_KILL_POST_RADIUS + 0.04
+				hm.bottom_radius = PinballConstants.EIGHT_KILL_POST_RADIUS + 0.04
+				hm.height = 0.14
+				hoop.mesh = hm
+				hoop.material_override = iron
+				hoop.position.y = ring_y
+				node.add_child(hoop)
 
-		var finial := MeshInstance3D.new()
-		var fm := SphereMesh.new()
-		fm.radius = 0.26
-		finial.mesh = fm
-		finial.material_override = gold
-		finial.position.y = 1.82
-		node.add_child(finial)
+			var finial := MeshInstance3D.new()
+			var fm := SphereMesh.new()
+			fm.radius = 0.26
+			finial.mesh = fm
+			finial.material_override = gold
+			finial.position.y = 1.82
+			node.add_child(finial)
 
 
 func _build_potion_nodes() -> void:
@@ -558,15 +583,30 @@ func _build_potion_nodes() -> void:
 	_potion_root.visible = false
 	add_child(_potion_root)
 
-	_potion_crystal_mat = _make_mat(Color(0.24, 0.80, 0.45), 0.20, 0.25, Color(0.24, 0.80, 0.45), 1.4)
-	_potion_crystal = MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(0.55, 0.55, 0.55)
-	_potion_crystal.mesh = cm
-	_potion_crystal.material_override = _potion_crystal_mat
-	_potion_crystal.position.y = 0.95
-	_potion_crystal.rotation_degrees = Vector3(35.0, 45.0, 35.0)
-	_potion_root.add_child(_potion_crystal)
+	_potion_crystal_mats.clear()
+	var glb_ch := _instantiate_prop_glb("royal_chalice", true)
+	if not glb_ch.is_empty():
+		_potion_crystal = glb_ch["node"]
+		_potion_crystal.position.y = 0.55
+		_potion_crystal.scale = Vector3.ONE * 1.15
+		_potion_root.add_child(_potion_crystal)
+		for cm_mat in glb_ch["mats"]:
+			if cm_mat.resource_name.to_lower().contains("glow"):
+				_potion_crystal_mats.append(cm_mat)
+		if _potion_crystal_mats.is_empty():
+			_potion_crystal_mats.append_array(glb_ch["mats"])
+	else:
+		var fb_c := _make_mat(Color(0.24, 0.80, 0.45), 0.20, 0.25, Color(0.24, 0.80, 0.45), 1.4)
+		_potion_crystal_mats.append(fb_c)
+		var c_inst := MeshInstance3D.new()
+		var cm := BoxMesh.new()
+		cm.size = Vector3(0.55, 0.55, 0.55)
+		c_inst.mesh = cm
+		c_inst.material_override = fb_c
+		c_inst.position.y = 0.95
+		c_inst.rotation_degrees = Vector3(35.0, 45.0, 35.0)
+		_potion_crystal = c_inst
+		_potion_root.add_child(_potion_crystal)
 
 	_potion_ring_mat = _make_mat(Color(0.24, 0.80, 0.45, 0.65), 0.4, 0.0, Color(0.24, 0.80, 0.45), 1.0, true)
 	var p_ring := MeshInstance3D.new()
@@ -765,18 +805,26 @@ func _build_pinball_props() -> void:
 
 	_pinball_bumper_nodes.clear()
 	for _i in range(5):
-		var bmp := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = RoyalPinballMode.BUMPER_RADIUS * 0.92
-		cm.bottom_radius = RoyalPinballMode.BUMPER_RADIUS
-		cm.height = 1.45
-		bmp.mesh = cm
-		bmp.material_override = _make_mat(Color(0.96, 0.78, 0.20), 0.25, 0.75, Color(1.0, 0.74, 0.14), 0.55)
-		_pinball_root.add_child(bmp)
-		_pinball_bumper_nodes.append(bmp)
+		var glb_b := _instantiate_prop_glb("pinball_bumper", true)
+		if not glb_b.is_empty():
+			var b_node: Node3D = glb_b["node"]
+			var sc := RoyalPinballMode.BUMPER_RADIUS / 1.15
+			b_node.scale = Vector3(sc, 1.0, sc)
+			_pinball_root.add_child(b_node)
+			_pinball_bumper_nodes.append(b_node)
+		else:
+			var bmp := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = RoyalPinballMode.BUMPER_RADIUS * 0.92
+			cm.bottom_radius = RoyalPinballMode.BUMPER_RADIUS
+			cm.height = 1.45
+			bmp.mesh = cm
+			bmp.material_override = _make_mat(Color(0.96, 0.78, 0.20), 0.25, 0.75, Color(1.0, 0.74, 0.14), 0.55)
+			_pinball_root.add_child(bmp)
+			_pinball_bumper_nodes.append(bmp)
 
 	# Central Golden Shrine Chest
-	_pinball_shrine_mat = _make_mat(Color(0.98, 0.84, 0.22), 0.22, 0.82, Color(1.0, 0.86, 0.24), 0.6)
+	_pinball_shrine_mat = _make_mat(Color(0.98, 0.84, 0.22), 0.22, 0.82, Color(1.0, 0.86, 0.24), 0.6, false, "metal")
 	var shrine := MeshInstance3D.new()
 	var sm := BoxMesh.new()
 	sm.size = Vector3(1.8, 1.35, 1.4)
@@ -818,10 +866,11 @@ func sync_state(session: MatchSession, dt: float) -> void:
 		for i in range(mini(bmps.size(), _pinball_bumper_nodes.size())):
 			var bd: Dictionary = bmps[i]
 			var node := _pinball_bumper_nodes[i]
-			node.position = PinballConstants.logic_to_world(bd["pos"], 0.72)
+			node.position = PinballConstants.logic_to_world(bd["pos"], 0.0)
 			var fl: float = float(bd["flash"])
-			var sc := 1.0 + fl * 0.65
-			node.scale = Vector3(sc, 1.0 + fl * 0.3, sc)
+			var base_sc := RoyalPinballMode.BUMPER_RADIUS / 1.15
+			var sc := base_sc * (1.0 + fl * 0.45)
+			node.scale = Vector3(sc, 1.0 + fl * 0.25, sc)
 		var is_fever := session.royal_pinball.fever_remain > 0.0
 		_pinball_shrine_mat.emission_energy_multiplier = (1.8 + 0.8 * sin(_anim_time * 12.0)) if is_fever else 0.35
 
@@ -855,10 +904,14 @@ func sync_state(session: MatchSession, dt: float) -> void:
 		if _bell_wobble > 0.0:
 			_bell_wobble = maxf(0.0, _bell_wobble - dt * 2.2)
 			_altar_bell_pivot.rotation.z = sin(_anim_time * 34.0) * 0.26 * _bell_wobble
-			_altar_bell_mat.emission_energy_multiplier = 0.25 + _bell_wobble * 2.2
+			for bm in _altar_bell_mats:
+				bm.emission_enabled = true
+				bm.emission = Color(1.0, 0.82, 0.30)
+				bm.emission_energy_multiplier = 0.25 + _bell_wobble * 2.2
 		else:
 			_altar_bell_pivot.rotation.z = 0.0
-			_altar_bell_mat.emission_energy_multiplier = 0.25
+			for bm in _altar_bell_mats:
+				bm.emission_energy_multiplier = 0.22
 
 	# Sync Eight-Kill Chalice pickup & warning sigil
 	var pickup := session.potion_field.get_pickup() if session.mode == ModeCatalog.MODE_EIGHT_KILL else {}
@@ -866,11 +919,14 @@ func sync_state(session: MatchSession, dt: float) -> void:
 		_potion_root.visible = true
 		_potion_root.position = PinballConstants.logic_to_world(pickup["pos"], 0.0)
 		var col: Color = PotionField.KIND_COLORS.get(pickup["kind"], Color.GOLD)
-		_potion_crystal_mat.albedo_color = col
-		_potion_crystal_mat.emission = col
+		for pm in _potion_crystal_mats:
+			pm.albedo_color = col
+			pm.emission_enabled = true
+			pm.emission = col
+			pm.emission_energy_multiplier = 1.6
 		_potion_ring_mat.albedo_color = Color(col.r, col.g, col.b, 0.65)
 		_potion_ring_mat.emission = col
-		_potion_crystal.position.y = 0.95 + sin(_anim_time * 4.2) * 0.18
+		_potion_crystal.position.y = 0.55 + sin(_anim_time * 4.2) * 0.18
 		_potion_crystal.rotation.y += dt * 2.2
 	else:
 		_potion_root.visible = false

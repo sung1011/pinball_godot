@@ -1,20 +1,24 @@
 class_name Knight3D
 extends Node3D
 
-## Articulated 3D mounted warhorse/creature & bespoke hero knight rig:
-## - Delegates all 10 unique mounts to KnightMountBuilder (Warhorse, Frost Stag, Winged Griffin,
-##   War Boar, Shadow Panther, Bighorn Ram, Crystal Unicorn, Bronze Rhino, Wind Steed, Cosmic Lynx)
-## - Delegates all 10 bespoke riders & signature weapons to KnightRiderBuilder (faces, hair/beards/hats,
-##   fluttering capes, offhand shields/compass/dagger/chakram/armillary sphere, and 10 iconic weapons)
-## - Driven directly by KnightBody physics state (gallop stride, turn banking, reining pitch,
-##   airborne leap, cape billow, wing flap, spinning ornaments, and lance aim swivel)
+## Articulated 3D mounted creature & armored knight rig:
+## - Loads sculpted Blender 4.0 .glb hero models (assets/models/heroes/hero_<id>.glb)
+##   and enhances every surface with BattleMaterials PBR micro-detail normal maps,
+##   cel-shaded toon lighting, warm rim light, and crisp inverted-hull comic ink outlines.
+## - Binds Blender hierarchy pivots (NeckPivot, TailPivot, LegFL..HR, WingL/R, CapePivot,
+##   OrnamentSpin, WeaponRoot) for 60Hz procedural animation & independent weapon aiming.
+## - Uses sculpted Blender golden_crown.glb for Bosses, Kill-Streak Kings & Bounty Leaders.
+
+static var _hero_glb_cache: Dictionary = {} # hero_id -> PackedScene
+static var _crown_glb_cache: PackedScene = null
 
 var unit_id: int = 0
+var uses_blender_glb: bool = false
 var _team: String = "red"
 var _is_player: bool = false
 var _hero_id: String = "hook"
 var _chassis_scale: float = 1.0
-var _rider_seat_y: float = 1.20
+var _rider_seat_y: float = 1.18
 
 var _tilt_pivot: Node3D
 var _horse_root: Node3D
@@ -29,7 +33,9 @@ var _wing_r: Node3D = null
 var _cape_pivot: Node3D = null
 var _ornament_spin: Node3D = null
 var _lance_pivot: Node3D
-var _lance_tip_mat: StandardMaterial3D
+
+var _barding_mats: Array[StandardMaterial3D] = []
+var _weapon_tip_mats: Array[StandardMaterial3D] = []
 var _armor_mat: StandardMaterial3D
 var _barding_mat: StandardMaterial3D
 var _accent_mat: StandardMaterial3D
@@ -40,7 +46,7 @@ var _damage_aura: MeshInstance3D
 var _ring_aura: MeshInstance3D
 var _orbit_pivot: Node3D
 var _player_pointer: MeshInstance3D
-var _streak_crown: MeshInstance3D
+var _streak_crown: Node3D
 
 # Overhead 3D status bar
 var _hud_anchor: Node3D
@@ -55,6 +61,36 @@ var _anim_time: float = 0.0
 var _base_barding_color: Color = Color(0.84, 0.18, 0.16)
 var _base_armor_color: Color = Color(0.82, 0.84, 0.88)
 var _hero_accent: Color = Color(0.95, 0.72, 0.22)
+
+
+static func _load_hero_glb(hero_id: String) -> PackedScene:
+	if _hero_glb_cache.has(hero_id):
+		return _hero_glb_cache[hero_id]
+	var path := "res://assets/models/heroes/hero_%s.glb" % hero_id
+	if ResourceLoader.exists(path):
+		var res := ResourceLoader.load(path)
+		if res is PackedScene:
+			_hero_glb_cache[hero_id] = res
+			return res
+	return null
+
+
+static func _load_crown_glb() -> PackedScene:
+	if _crown_glb_cache != null:
+		return _crown_glb_cache
+	var path := "res://assets/models/props/golden_crown.glb"
+	if ResourceLoader.exists(path):
+		var res := ResourceLoader.load(path)
+		if res is PackedScene:
+			_crown_glb_cache = res
+			return res
+	return null
+
+
+static func _clear_owner_recursive(node: Node) -> void:
+	node.owner = null
+	for ch in node.get_children():
+		_clear_owner_recursive(ch)
 
 
 func setup(body: KnightBody) -> void:
@@ -75,6 +111,8 @@ func _mat(col: Color, rough: float = 0.55, metal: float = 0.1, em_col: Color = C
 
 func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	_chassis_scale = body.boss_scale if body.is_boss else clampf(body.radius / PinballConstants.BALL_RADIUS, 0.90, 1.12)
+	_barding_mats.clear()
+	_weapon_tip_mats.clear()
 
 	# Soft ground contact shadow
 	var shadow := MeshInstance3D.new()
@@ -84,7 +122,7 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	sm.height = 0.02
 	shadow.mesh = sm
 	shadow.position.y = 0.015
-	shadow.material_override = _mat(Color(0.05, 0.07, 0.05, 0.36), 1.0, 0.0, Color.BLACK, 0.0, true)
+	shadow.material_override = _mat(Color(0.05, 0.07, 0.05, 0.36), 1.0, 0.0, Color.BLACK, 0.0, true, false)
 	add_child(shadow)
 
 	# Team base ring
@@ -104,7 +142,8 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 		0.2,
 		ring_col,
 		0.65 if body.is_boss else 0.35,
-		true
+		true,
+		false
 	)
 	add_child(team_ring)
 
@@ -115,38 +154,83 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	_horse_root.scale = Vector3.ONE * _chassis_scale
 	_tilt_pivot.add_child(_horse_root)
 
-	_barding_mat = _mat(Color(0.34, 0.10, 0.42) if body.is_boss else _base_barding_color, 0.45, 0.20)
-	_armor_mat = _mat(Color(0.26, 0.24, 0.30) if body.is_boss else _base_armor_color, 0.26, 0.86)
-	_accent_mat = _mat(Color(1.0, 0.78, 0.18) if body.is_boss else _hero_accent, 0.22, 0.82, _hero_accent, 0.65 if body.is_boss else 0.45)
-
-	# 1. Bespoke Hero Mount (10 distinct creatures/steeds)
-	var m_res := KnightMountBuilder.build_mount(_horse_root, _hero_id, body, _barding_mat, _armor_mat, _accent_mat)
-	_neck_pivot = m_res["neck_pivot"]
-	_tail_pivot = m_res["tail_pivot"]
-	_wing_l = m_res.get("wing_l", null)
-	_wing_r = m_res.get("wing_r", null)
-	_rider_seat_y = float(m_res.get("rider_seat_y", 1.20))
-	var legs: Array = m_res["legs"]
-	_leg_fl = legs[0]
-	_leg_fr = legs[1]
-	_leg_hl = legs[2]
-	_leg_hr = legs[3]
-
-	# 2. Bespoke Hero Rider (faces, hair/beards/hats, capes, offhand shields/artifacts)
-	var rider := Node3D.new()
-	rider.position = Vector3(-0.04, _rider_seat_y, 0.0)
-	_horse_root.add_child(rider)
-	var r_res := KnightRiderBuilder.build_rider(rider, _hero_id, _barding_mat, _armor_mat, _accent_mat, body.is_boss)
-	_cape_pivot = r_res.get("cape_pivot", null)
-	_ornament_spin = r_res.get("ornament_spin", null)
-
-	# 3. Independent Weapon Aim Pivot & Bespoke Hero Weapon
 	_lance_pivot = Node3D.new()
-	_lance_pivot.position = Vector3(0.0, (_rider_seat_y + 0.28) * _chassis_scale, 0.0)
 	add_child(_lance_pivot)
 
-	var tip_dist := CombatDamage.spear_tip_dist(body)
-	_lance_tip_mat = KnightRiderBuilder.build_weapon(_lance_pivot, _hero_id, _hero_accent, tip_dist)
+	# 1. Try loading sculpted Blender 4.0 GLB model first
+	var glb_scene := _load_hero_glb(_hero_id)
+	if glb_scene != null:
+		var inst := glb_scene.instantiate() as Node3D
+		if inst != null:
+			var m_node := inst.find_child("MountRoot", true, false) as Node3D
+			var w_node := inst.find_child("WeaponRoot", true, false) as Node3D
+			if m_node != null and w_node != null:
+				uses_blender_glb = true
+				_clear_owner_recursive(m_node)
+				m_node.get_parent().remove_child(m_node)
+				_horse_root.add_child(m_node)
+
+				_clear_owner_recursive(w_node)
+				w_node.get_parent().remove_child(w_node)
+				w_node.position = Vector3.ZERO
+				w_node.scale = Vector3.ONE * _chassis_scale
+				_lance_pivot.add_child(w_node)
+				inst.free()
+
+				_neck_pivot = m_node.find_child("NeckPivot", true, false) as Node3D
+				_tail_pivot = m_node.find_child("TailPivot", true, false) as Node3D
+				_leg_fl = m_node.find_child("LegFL", true, false) as Node3D
+				_leg_fr = m_node.find_child("LegFR", true, false) as Node3D
+				_leg_hl = m_node.find_child("LegHL", true, false) as Node3D
+				_leg_hr = m_node.find_child("LegHR", true, false) as Node3D
+				_wing_l = m_node.find_child("WingL", true, false) as Node3D
+				_wing_r = m_node.find_child("WingR", true, false) as Node3D
+				_cape_pivot = m_node.find_child("CapePivot", true, false) as Node3D
+				_ornament_spin = m_node.find_child("OrnamentSpin", true, false) as Node3D
+
+				var rider_n := m_node.find_child("RiderRoot", true, false) as Node3D
+				_rider_seat_y = rider_n.position.y if rider_n != null else 1.18
+
+				var enh_m := BattleMaterials.enhance_hero_glb(_horse_root, body, _hero_accent, _base_barding_color)
+				var enh_w := BattleMaterials.enhance_hero_glb(_lance_pivot, body, _hero_accent, _base_barding_color)
+				_barding_mats.append_array(enh_m["barding_mats"])
+				_barding_mats.append_array(enh_w["barding_mats"])
+				_weapon_tip_mats.append_array(enh_m["weapon_tip_mats"])
+				_weapon_tip_mats.append_array(enh_w["weapon_tip_mats"])
+			else:
+				inst.free()
+
+	# 2. Procedural fallback if GLB was not present
+	if not uses_blender_glb:
+		_barding_mat = _mat(Color(0.34, 0.10, 0.42) if body.is_boss else _base_barding_color, 0.45, 0.20)
+		_armor_mat = _mat(Color(0.26, 0.24, 0.30) if body.is_boss else _base_armor_color, 0.26, 0.86)
+		_accent_mat = _mat(Color(1.0, 0.78, 0.18) if body.is_boss else _hero_accent, 0.22, 0.82, _hero_accent, 0.65 if body.is_boss else 0.45)
+		_barding_mats.append(_barding_mat)
+
+		var m_res := KnightMountBuilder.build_mount(_horse_root, _hero_id, body, _barding_mat, _armor_mat, _accent_mat)
+		_neck_pivot = m_res["neck_pivot"]
+		_tail_pivot = m_res["tail_pivot"]
+		_wing_l = m_res.get("wing_l", null)
+		_wing_r = m_res.get("wing_r", null)
+		_rider_seat_y = float(m_res.get("rider_seat_y", 1.20))
+		var legs: Array = m_res["legs"]
+		_leg_fl = legs[0]
+		_leg_fr = legs[1]
+		_leg_hl = legs[2]
+		_leg_hr = legs[3]
+
+		var rider := Node3D.new()
+		rider.position = Vector3(-0.04, _rider_seat_y, 0.0)
+		_horse_root.add_child(rider)
+		var r_res := KnightRiderBuilder.build_rider(rider, _hero_id, _barding_mat, _armor_mat, _accent_mat, body.is_boss)
+		_cape_pivot = r_res.get("cape_pivot", null)
+		_ornament_spin = r_res.get("ornament_spin", null)
+
+		var tip_dist := CombatDamage.spear_tip_dist(body)
+		var tip_mat := KnightRiderBuilder.build_weapon(_lance_pivot, _hero_id, _hero_accent, tip_dist)
+		_weapon_tip_mats.append(tip_mat)
+
+	_lance_pivot.position = Vector3(0.0, (_rider_seat_y + 0.28) * _chassis_scale, 0.0)
 
 	# Active Ram / Ult flame ring
 	_ram_aura = MeshInstance3D.new()
@@ -156,7 +240,7 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	_ram_aura.mesh = ram_mesh
 	_ram_aura.scale = Vector3(1.0, 0.20, 1.0)
 	_ram_aura.position.y = 0.10
-	_ram_aura.material_override = _mat(Color(1.0, 0.72, 0.18, 0.82), 0.3, 0.0, Color(1.0, 0.68, 0.12), 1.8, true)
+	_ram_aura.material_override = _mat(Color(1.0, 0.72, 0.18, 0.82), 0.3, 0.0, Color(1.0, 0.68, 0.12), 1.8, true, false)
 	_ram_aura.visible = false
 	add_child(_ram_aura)
 
@@ -166,7 +250,7 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	sbm.radius = 1.18 * _chassis_scale
 	_shield_bubble.mesh = sbm
 	_shield_bubble.position.y = 1.05 * _chassis_scale
-	_shield_bubble.material_override = _mat(Color(0.24, 0.82, 0.96, 0.24), 0.2, 0.0, Color(0.24, 0.85, 1.0), 0.9, true)
+	_shield_bubble.material_override = _mat(Color(0.24, 0.82, 0.96, 0.24), 0.2, 0.0, Color(0.24, 0.85, 1.0), 0.9, true, false)
 	_shield_bubble.visible = false
 	add_child(_shield_bubble)
 
@@ -178,7 +262,7 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	_damage_aura.mesh = dam
 	_damage_aura.scale = Vector3(1.0, 0.2, 1.0)
 	_damage_aura.position.y = 0.14
-	_damage_aura.material_override = _mat(Color(0.98, 0.32, 0.14, 0.75), 0.3, 0.0, Color(1.0, 0.32, 0.12), 1.5, true)
+	_damage_aura.material_override = _mat(Color(0.98, 0.32, 0.14, 0.75), 0.3, 0.0, Color(1.0, 0.32, 0.12), 1.5, true, false)
 	_damage_aura.visible = false
 	add_child(_damage_aura)
 
@@ -190,7 +274,7 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 	_ring_aura.mesh = rga
 	_ring_aura.scale = Vector3(1.0, 0.18, 1.0)
 	_ring_aura.position.y = 0.12
-	_ring_aura.material_override = _mat(Color(0.24, 0.88, 1.0, 0.65), 0.2, 0.0, Color(0.24, 0.90, 1.0), 1.8, true)
+	_ring_aura.material_override = _mat(Color(0.24, 0.88, 1.0, 0.65), 0.2, 0.0, Color(0.24, 0.90, 1.0), 1.8, true, false)
 	_ring_aura.visible = false
 	add_child(_ring_aura)
 
@@ -213,14 +297,14 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 
 	# Overhead Billboard HUD anchor
 	_hud_anchor = Node3D.new()
-	_hud_anchor.position = Vector3(0.0, 2.85 * _chassis_scale, 0.0)
+	_hud_anchor.position = Vector3(0.0, 2.88 * _chassis_scale, 0.0)
 	add_child(_hud_anchor)
 
 	var bar_bg := MeshInstance3D.new()
 	var bgm := QuadMesh.new()
 	bgm.size = Vector2(1.66, 0.22)
 	bar_bg.mesh = bgm
-	var bg_mat := _mat(Color(0.10, 0.08, 0.06, 0.85), 1.0, 0.0, Color.BLACK, 0.0, true)
+	var bg_mat := _mat(Color(0.10, 0.08, 0.06, 0.85), 1.0, 0.0, Color.BLACK, 0.0, true, false)
 	bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	bg_mat.no_depth_test = true
 	bar_bg.material_override = bg_mat
@@ -285,17 +369,25 @@ func _build_rig(body: KnightBody, _info: Dictionary) -> void:
 		p_cone.radial_segments = 4
 		_player_pointer.mesh = p_cone
 		_player_pointer.rotation_degrees.x = 180.0
-		_player_pointer.position = Vector3(0.0, 0.80, 0.0)
+		_player_pointer.position = Vector3(0.0, 0.84, 0.0)
 		_player_pointer.material_override = _mat(Color(1.0, 0.86, 0.18), 0.25, 0.6, Color(1.0, 0.82, 0.14), 0.9)
 		_hud_anchor.add_child(_player_pointer)
 
-	_streak_crown = MeshInstance3D.new()
-	var crown_m := TorusMesh.new()
-	crown_m.inner_radius = 0.18
-	crown_m.outer_radius = 0.28
-	_streak_crown.mesh = crown_m
+	# Sculpted Blender 5-Point Golden Crown for Bosses / Kill-Streak / Bounty Kings!
+	var crown_glb := _load_crown_glb()
+	if crown_glb != null:
+		_streak_crown = crown_glb.instantiate() as Node3D
+		BattleMaterials.enhance_prop_glb(_streak_crown, true)
+		_streak_crown.scale = Vector3.ONE * 1.15
+	else:
+		var cm_inst := MeshInstance3D.new()
+		var crown_m := TorusMesh.new()
+		crown_m.inner_radius = 0.18
+		crown_m.outer_radius = 0.28
+		cm_inst.mesh = crown_m
+		cm_inst.material_override = _mat(Color(1.0, 0.84, 0.15), 0.2, 0.9, Color(1.0, 0.78, 0.12), 1.2)
+		_streak_crown = cm_inst
 	_streak_crown.position = Vector3(0.0, 0.68, 0.0)
-	_streak_crown.material_override = _mat(Color(1.0, 0.84, 0.15), 0.2, 0.9, Color(1.0, 0.78, 0.12), 1.2)
 	_streak_crown.visible = false
 	_hud_anchor.add_child(_streak_crown)
 
@@ -319,13 +411,19 @@ func sync_from_body(body: KnightBody, dt: float) -> void:
 	_horse_root.rotation.z = pitch_up
 
 	var swing := 0.62 * stride_amp
-	_leg_fl.rotation.z = sin(_gait_phase) * swing
-	_leg_fr.rotation.z = sin(_gait_phase + 0.55) * swing
-	_leg_hl.rotation.z = sin(_gait_phase + PI) * swing
-	_leg_hr.rotation.z = sin(_gait_phase + PI + 0.55) * swing
+	if _leg_fl != null:
+		_leg_fl.rotation.z = sin(_gait_phase) * swing
+	if _leg_fr != null:
+		_leg_fr.rotation.z = sin(_gait_phase + 0.55) * swing
+	if _leg_hl != null:
+		_leg_hl.rotation.z = sin(_gait_phase + PI) * swing
+	if _leg_hr != null:
+		_leg_hr.rotation.z = sin(_gait_phase + PI + 0.55) * swing
 	var tail_amp := 0.42 if (_hero_id == "arc" or _hero_id == "prism") else 0.28
-	_tail_pivot.rotation.y = sin(_gait_phase * 0.75) * tail_amp
-	_neck_pivot.rotation.z = sin(_gait_phase) * 0.08 * stride_amp
+	if _tail_pivot != null:
+		_tail_pivot.rotation.y = sin(_gait_phase * 0.75) * tail_amp
+	if _neck_pivot != null:
+		_neck_pivot.rotation.z = sin(_gait_phase) * 0.08 * stride_amp
 
 	# Articulated Wing Flapping (Griffin & Winged Wind Steed)
 	if _wing_l != null and _wing_r != null:
@@ -364,36 +462,52 @@ func sync_from_body(body: KnightBody, dt: float) -> void:
 	_lance_pivot.position.z = spear_dir.y * thrust_offset
 
 	var cd_ready := body.spear_cd_remain <= 0.0
-	if body.active_skill_state.begins_with("ult_") or body.active_ram_remain > 0.0 or body.arc_graze_remain > 0.0 or body.quake_crush_remain > 0.0 or body.prism_stacks > 0:
-		_lance_tip_mat.albedo_color = Color(1.0, 0.94, 0.55)
-		_lance_tip_mat.emission = _hero_accent.lightened(0.25)
-		_lance_tip_mat.emission_energy_multiplier = 3.2
-	elif cd_ready:
-		_lance_tip_mat.albedo_color = _hero_accent.lightened(0.25)
-		_lance_tip_mat.emission = _hero_accent
-		_lance_tip_mat.emission_energy_multiplier = 1.2
-	else:
-		_lance_tip_mat.albedo_color = Color(0.55, 0.52, 0.46)
-		_lance_tip_mat.emission_energy_multiplier = 0.0
+	var is_powered := (
+		body.active_skill_state.begins_with("ult_")
+		or body.active_ram_remain > 0.0
+		or body.arc_graze_remain > 0.0
+		or body.quake_crush_remain > 0.0
+		or body.prism_stacks > 0
+	)
+	for tip_mat in _weapon_tip_mats:
+		if is_powered:
+			tip_mat.albedo_color = Color(1.0, 0.94, 0.55)
+			tip_mat.emission_enabled = true
+			tip_mat.emission = _hero_accent.lightened(0.25)
+			tip_mat.emission_energy_multiplier = 3.2
+		elif cd_ready:
+			tip_mat.albedo_color = _hero_accent.lightened(0.25)
+			tip_mat.emission_enabled = true
+			tip_mat.emission = _hero_accent
+			tip_mat.emission_energy_multiplier = 1.2
+		else:
+			tip_mat.albedo_color = Color(0.55, 0.52, 0.46)
+			tip_mat.emission_energy_multiplier = 0.0
 
+	var flash_on := false
+	var flash_col := Color.BLACK
+	var flash_e := 0.0
 	if body.hit_flash_remain > 0.0:
-		_barding_mat.emission_enabled = true
-		_barding_mat.emission = Color(1.0, 0.85, 0.75)
-		_barding_mat.emission_energy_multiplier = 1.6
+		flash_on = true
+		flash_col = Color(1.0, 0.85, 0.75)
+		flash_e = 1.6
 	elif body.heal_flash_remain > 0.0:
-		_barding_mat.emission_enabled = true
-		_barding_mat.emission = Color(0.32, 0.96, 0.52)
-		_barding_mat.emission_energy_multiplier = 1.4
+		flash_on = true
+		flash_col = Color(0.32, 0.96, 0.52)
+		flash_e = 1.4
 	elif body.phasing_remain > 0.0:
-		_barding_mat.emission_enabled = true
-		_barding_mat.emission = Color(0.76, 0.48, 1.0)
-		_barding_mat.emission_energy_multiplier = 1.8
+		flash_on = true
+		flash_col = Color(0.76, 0.48, 1.0)
+		flash_e = 1.8
 	elif body.invincible_remain > 0.0 or body.refract_remain > 0.0:
-		_barding_mat.emission_enabled = true
-		_barding_mat.emission = Color(1.0, 0.96, 0.78)
-		_barding_mat.emission_energy_multiplier = 0.5 + 0.5 * absf(sin(_anim_time * 16.0))
-	else:
-		_barding_mat.emission_enabled = false
+		flash_on = true
+		flash_col = Color(1.0, 0.96, 0.78)
+		flash_e = 0.5 + 0.5 * absf(sin(_anim_time * 16.0))
+	for bm in _barding_mats:
+		bm.emission_enabled = flash_on
+		if flash_on:
+			bm.emission = flash_col
+			bm.emission_energy_multiplier = flash_e
 
 	_ram_aura.visible = body.active_ram_remain > 0.0 or body.active_skill_state.begins_with("ult_") or body.active_skill_state == "brake" or body.thorn_remain > 0.0
 	if _ram_aura.visible:
@@ -424,7 +538,7 @@ func sync_from_body(body: KnightBody, dt: float) -> void:
 		_shield_fill.position.x = -(1.0 - sr) * 0.78
 
 	if _player_pointer != null:
-		_player_pointer.position.y = 0.80 + sin(_anim_time * 5.0) * 0.08
+		_player_pointer.position.y = 0.84 + sin(_anim_time * 5.0) * 0.08
 		_player_pointer.rotation.y += dt * 1.6
 
 	_streak_crown.visible = body.is_boss or body.kill_streak >= PinballConstants.BOUNTY_STREAK_MIN or body.bounty_stars >= 4

@@ -31,9 +31,10 @@
   - **皇家马厩（6 匹中世纪名驹）**：支持 1★–3★ 合成升星，默认保留英雄原生坐骑外观，装备特殊名驹后实时同步 3D 战马毛色与属性
   - **铁匠铺装备锻造**：骑士长枪 / 板甲胸铠 / 精钢马蹄 3 槽 × 5 阶品质（普通 → 神话）
   - **本地持久化**：自动读写 `user://save.json`（含 PvE 最佳 S/A/B 评级）
-- **3D 卡通黑边描边视觉、移动端触控与局域网联机**：
-  - **全 10 英雄定制 3D 坐骑与骑士模型 + 卡通黑边描边 Shader（`knight_mount_builder.gd` / `knight_rider_builder.gd`）**：所有 3D 角色均采用 `DIFFUSE_TOON` + 反转法线黑墨描边 `next_pass` Shader，还原原版手绘插画黑边质感，并具备动态披风、羽翼扇动、自转饰件与 10 把标志性武器
-  - `MultiMeshInstance3D` 单 DrawCall 场地边缘 160 丛 3D 草簇、Boss 放大体型与旋转金冠
+- **Blender 4.0 雕刻级 3D 战斗模型、材质细节增强、移动端触控与局域网联机**：
+  - **Blender 4.0 可复现 Python 建模管线（`tools/blender/` → `assets/models/`）**：使用 Blender 4.0 `bmesh` 曲面放样/旋转成型雕刻全 10 位英雄关节 `.glb` 模型（`assets/models/heroes/hero_<id>.glb`：含专属定制坐骑、骑士双臂/靴甲/发须/头盔/褶皱披风/副手与 10 把标志性武器）以及 6 类中世纪战场机关 `.glb` 模型（`assets/models/props/*.glb`：圣殿铜钟、比武立柱、浮雕石柱、皇家金冠、圣杯药瓶、弹珠铜铃缓冲器）
+  - **PBR 微表面法线 + 卡通黑边描边材质引擎（`scripts/view/battle_materials.gd`）**：程序化生成 6 类无缝 `NoiseTexture2D` 微表面法线贴图（锻钢 `metal` / 织布 `cloth` / 毛皮 `organic` / 橡木 `wood` / 石砌 `stone` / 赛场草皮 `turf`），叠加 `DIFFUSE_TOON` + `SPECULAR_TOON` + 轮廓缘光（Rim）+ 反转法线黑墨描边 `ShaderMaterial`，同时支持阵营披挂色、皇家马厩毛色染色、Boss 暗金甲与武器尖端充能发光实时驱动
+  - `MultiMeshInstance3D` 单 DrawCall 场地边缘 160 丛 3D 草簇、Boss 放大体型与 Blender 雕刻旋转金冠
   - **移动端虚拟触控瞄准摇杆（按 `T` 开启/关闭）**：左下角拖拽瞄准，无缝接入 `BattleController` 输入管线
   - **完整局域网联机大厅 + 帧同步（`scripts/net/net_sync.gd` + `MainLobby` 联机标签页）**：支持一键创建/加入 `ENetMultiplayerPeer` 局域网房间、24 字节紧凑二进制输入帧广播与实时 FNV-1a 全场确定性校验
 
@@ -42,6 +43,15 @@
 1. 安装 **Godot 4.8**（或更高 4.8.x 稳定版）。
 2. 在 Godot 项目管理器中导入本仓库根目录的 `project.godot`。
 3. 点击右上角 **运行（F5）**，主场景 `res://scenes/main.tscn` 启动进入主大厅，选择英雄与玩法即可出战。
+
+### 重新生成 Blender 3D 模型（可选）
+
+仓库已内嵌导出的全部 16 个 `.glb` 模型，无需安装 Blender 即可直接运行 Godot。若需二次迭代造型，可在安装 Blender 4.0+ 后执行：
+
+```bash
+blender -b -P tools/blender/build_heroes_glb.py
+blender -b -P tools/blender/build_arena_props_glb.py
+```
 
 ### 操作说明
 
@@ -65,7 +75,7 @@
 
 ## 运行自动化无头测试
 
-使用 Godot 4.8 命令行可无界面校验全部物理、拼枪公式、战马步态、全 10 英雄技能与卡通描边 3D 骨架、全 12 玩法、11 关 PvE 专属机制与剧情对白、7 标签主大厅、局外养成存档、ENet 局域网主机与帧同步确定性校验（**243 项断言**）：
+使用 Godot 4.8 命令行可无界面校验全部物理、拼枪公式、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 微表面法线/卡通描边、场地道具 GLB、全 12 玩法、11 关 PvE 专属机制与剧情对白、7 标签主大厅、局外养成存档、ENet 局域网主机与帧同步确定性校验（**270 项断言**）：
 
 ```bash
 godot --headless --path . --import
@@ -77,7 +87,12 @@ godot --headless --path . -s tests/run_tests.gd
 ```text
 pinball_godot/
 ├── project.godot
-├── assets/textures/          # 迁移自 idea9_pinball 的英雄头像、立绘与技能图标
+├── assets/
+│   ├── models/
+│   │   ├── heroes/           # Blender 4.0 雕刻导出的全 10 位英雄关节 .glb 模型
+│   │   └── props/            # Blender 4.0 雕刻导出的 6 类中世纪战场机关 .glb 模型
+│   └── textures/             # 迁移自 idea9_pinball 的英雄头像、立绘与技能图标
+├── tools/blender/            # Blender 4.0 可复现 Python bmesh 建模与 GLB 导出脚本
 ├── docs/MIGRATION_PLAN.md    # 全量迁移路线图
 ├── scenes/
 │   ├── main.tscn             # 主入口场景
@@ -90,9 +105,9 @@ pinball_godot/
 │   │   └── meta/             # 局外养成与 user://save.json 持久化管理
 │   ├── net/                  # NetSync 二进制输入帧、确定性校验码与 ENet LAN 联机
 │   ├── audio/                # 程序化战斗音效合成器
-│   ├── view/                 # 3D 场景、全 10 英雄卡通描边定制坐骑/骑士/武器与主控制器
+│   ├── view/                 # 3D 场景、Blender GLB 绑定、BattleMaterials PBR 卡通描边材质引擎
 │   └── ui/                   # 7 标签主大厅（MainLobby）、羊皮纸 HUD、对白/必杀特写与触控摇杆
-└── tests/run_tests.gd        # 自动化无头测试套件（243 项断言）
+└── tests/run_tests.gd        # 自动化无头测试套件（270 项断言）
 ```
 
 完整里程碑记录请查看 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)。

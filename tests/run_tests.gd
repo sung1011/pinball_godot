@@ -76,6 +76,7 @@ func _process(_delta: float) -> bool:
 			and _boot_ctrl.net_sync != null,
 			"All scene subsystems ready (including MainLobby, MetaProgression, and NetSync)"
 		)
+		_assert(_boot_ctrl.arena.loaded_prop_glbs >= 10, "Arena3D loads sculpted Blender prop GLBs (%d instances)" % _boot_ctrl.arena.loaded_prop_glbs)
 		_assert(_boot_ctrl.in_lobby and _boot_ctrl.hud.main_lobby.visible, "BattleController launches directly into MainLobby")
 		for tab_id in ["play", "campaign", "knights", "stable", "forge", "road", "lan"]:
 			_boot_ctrl.hud.main_lobby.show_lobby(tab_id)
@@ -1065,9 +1066,26 @@ func _count_meshes(node: Node) -> int:
 	return c
 
 
+func _find_enhanced_glb_mat(node: Node) -> StandardMaterial3D:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			var sm := mi.get_surface_override_material(0) as StandardMaterial3D
+			if sm != null and sm.normal_enabled and sm.normal_texture != null:
+				return sm
+	for ch in node.get_children():
+		var found := _find_enhanced_glb_mat(ch)
+		if found != null:
+			return found
+	return null
+
+
 func _test_all_10_hero_3d_rigs() -> void:
-	# Verify cel-shaded ink outline shader material
-	var outline_m := KnightMountBuilder.get_ink_outline_mat()
+	# Verify BattleMaterials procedural normal maps & cel-shaded ink outline shader
+	for kind in ["metal", "cloth", "organic", "wood", "stone", "turf"]:
+		var ntex := BattleMaterials.get_detail_normal(kind)
+		_assert(ntex != null and ntex.as_normal_map, "BattleMaterials generates seamless procedural normal map '%s'" % kind)
+	var outline_m := BattleMaterials.get_ink_outline_mat()
 	_assert(outline_m != null and outline_m.shader != null, "3D cel-shaded ink outline ShaderMaterial compiles cleanly")
 	var sample_mat := KnightMountBuilder.make_mat(Color(0.8, 0.2, 0.2))
 	_assert(sample_mat.next_pass == outline_m and sample_mat.diffuse_mode == BaseMaterial3D.DIFFUSE_TOON, "Hero PBR materials apply DIFFUSE_TOON + inverted-hull ink outline")
@@ -1081,6 +1099,16 @@ func _test_all_10_hero_3d_rigs() -> void:
 		for _i in range(10):
 			rig.sync_from_body(b, 1.0 / 60.0)
 		var mesh_cnt := _count_meshes(rig)
+		_assert(rig.uses_blender_glb, "Hero '%s' loads sculpted Blender 4.0 GLB model" % hid)
+		var enh_mat := _find_enhanced_glb_mat(rig._horse_root)
+		_assert(
+			enh_mat != null
+			and enh_mat.diffuse_mode == BaseMaterial3D.DIFFUSE_TOON
+			and enh_mat.next_pass == outline_m
+			and not rig._barding_mats.is_empty()
+			and not rig._weapon_tip_mats.is_empty(),
+			"Hero '%s' GLB applies BattleMaterials micro-detail normal map, toon shading, ink outline, and dynamic barding/weapon hooks" % hid
+		)
 		_assert(
 			mesh_cnt >= 35
 			and rig._leg_fl != null
