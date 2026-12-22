@@ -1,5 +1,7 @@
 # pinball_godot — 骑士冲杀 2.5D / 3D (Godot 4.8)
 
+**🌐 在线试玩（GitHub Pages · WebGL2）**：https://sung1011.github.io/pinball_godot/
+
 [`idea9_pinball`](https://github.com/sung1011/idea9_pinball)（骑士冲杀）的 **Godot 4.8 + GDScript · 2.5D/3D 完整重制版（v1.0.0）**。
 
 保留原版极具手感的确定性战马惯性物理、枪尖单向穿刺与非对称拼枪压制机制，并在 Godot 4.8 中完整重建为集 **全 10 位英雄 × 全 12 大 PvP/娱乐玩法 × 11 关 PvE Boss 战役 × 局外养成存档 × 3D 视觉升级 × 触控摇杆 × 联机帧同步底座** 于一体的 2.5D/3D 中世纪骑士锦标赛场。
