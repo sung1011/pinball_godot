@@ -59,9 +59,14 @@
 - [x] **移动端触控适配**：左下角虚拟触控瞄准摇杆（`T` 键 / 工具栏一键开启），直接接入 `BattleController` 瞄准输入
 - [x] **局域网联机大厅 + 帧同步（`NetSync` + `MainLobby` 联机页）**：内置创建/加入 `ENetMultiplayerPeer` 局域网房间界面、24 字节紧凑二进制输入帧实时收发与 FNV-1a 全场确定性状态校验码
 
+### ✅ Phase 4 — WebGL2 部署、性能调优与工程模块化（P0 / P1 / P2）
+- [x] **P0（Web 发布与兼容性）**：`NetSync` 增加 `WebSocketMultiplayerPeer` 与 Web 端 ENet 守卫、`index.pck` 压缩 70%（`12.01 MB → 3.60 MB`）、定制 `web/index_shell.html`、三档画质预设（`Q`）、`game_font.tres`（思源黑体 + Symbola 零缺字）与全屏自适应修复
+- [x] **P1（渲染性能与稳定性）**：`BattleMaterials` GPU 共享静态材质缓存（首局命中率 65%+，复局 ~94%）、小部件选择性跳过描边、`F3` 性能监控浮层，彻底清除无头测试 0 报错 / 0 ObjectDB 泄漏
+- [x] **P2（架构解耦与工程治理）**：本地校验升级至 **Godot 4.8.stable** 与 CI 对齐；`hook_caster.gd` 归位 `scripts/core/heroes/`；精简程序化兜底构造器（`1,130 → 246` 行）；`MatchSession` 拆出 `MatchRosterFactory` + `MatchWinRules`、`BattleHud` 拆出 `BattleHudModals`；`tests/run_tests.gd` 模块化为 `tests/suites/` 5 域套件并加入 **5 模式跨英雄确定性锁步回放矩阵** 与 `scripts/core/` 零未播种全局 RNG 审计
+
 ---
 
 ## 3. 自动化验证状态
 
-- **测试套件**：`tests/run_tests.gd`（Godot 4.8 Headless）
-- **当前结果**：**`Passed: 270 | Failed: 0`**（覆盖坐标映射、四大底盘、物理碰撞、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 微表面法线/卡通描边、Arena3D 道具 GLB、全 12 玩法、11 关 PvE 专属机制与对白评级、7 标签主大厅、必杀特写、局外养成持久化存档、ENet 局域网联机主机及 `main.tscn` 全场景实时切换）
+- **测试套件**：`tests/run_tests.gd` + `tests/suites/*.gd`（Godot 4.8.stable Headless）
+- **当前结果**：**`Passed: 294 | Failed: 0`**（0 报错 / 0 泄漏，覆盖核心物理与底盘、全 10 英雄技能、Blender GLB 骨架与共享材质缓存、精简兜底构造器、全 12 玩法、11 关 PvE 专属机制与剧情评级、7 标签主大厅与 `BattleHudModals`、局外养成存档、ENet/WebSocket 联机、5 模式确定性锁步回放矩阵、核心零全局 RNG 静态检查及 `main.tscn` 全场景集成切换）

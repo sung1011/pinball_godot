@@ -79,7 +79,7 @@ blender -b -P tools/blender/build_arena_props_glb.py
 
 ## 运行自动化无头测试
 
-使用 Godot 4.8 命令行可无界面校验全部物理、拼枪公式、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 共享材质缓存/选择性描边、三档画质实时切换、场地道具 GLB、全 12 玩法、11 关 PvE 专属机制与剧情对白、7 标签主大厅（含 Web 端 WebSocket 联机守卫）、局外养成存档、ENet/WebSocket 联机主机与帧同步确定性校验（**281 项断言 · 0 报错 · 0 内存泄漏**）：
+使用 Godot 4.8 命令行可无界面校验全部物理、拼枪公式、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 共享材质缓存/选择性描边、精简兜底构造器、三档画质实时切换、场地道具 GLB、全 12 玩法、11 关 PvE 专属机制与剧情对白、7 标签主大厅（含 Web 端 WebSocket 联机守卫）、`BattleHudModals` 局内弹窗、局外养成存档、ENet/WebSocket 联机主机、**5 模式跨英雄确定性锁步回放矩阵** 与 `scripts/core/` 零未播种全局 RNG 审计（**294 项断言 · 0 报错 · 0 内存泄漏**）：
 
 ```bash
 godot --headless --path . --import
@@ -94,27 +94,29 @@ pinball_godot/
 ├── export_presets.cfg        # Godot 4.8 单线程 WebGL2 导出预设
 ├── web/index_shell.html      # 定制中世纪风格 HTML5 加载页与移动端触控/横屏适配
 ├── assets/
-│   ├── fonts/                # 精简内嵌思源黑体字集（WebGL 中文渲染）
+│   ├── fonts/                # 精简内嵌思源黑体 + Symbola 符号字集（WebGL 零缺字）
 │   ├── models/
 │   │   ├── heroes/           # Blender 4.0 雕刻导出的全 10 位英雄关节 .glb 模型（按材质合批）
 │   │   └── props/            # Blender 4.0 雕刻导出的 6 类中世纪战场机关 .glb 模型
 │   └── textures/             # 迁移自 idea9_pinball 的英雄头像、立绘与技能图标
 ├── tools/blender/            # Blender 4.0 可复现 Python bmesh 建模与 GLB 导出脚本
-├── docs/MIGRATION_PLAN.md    # 全量迁移路线图
+├── docs/MIGRATION_PLAN.md    # 全量迁移与架构演进路线图
 ├── scenes/
 │   ├── main.tscn             # 主入口场景
 │   ├── world/                # Arena3D 与 Knight3D 场景
 │   └── ui/                   # BattleHud 场景
 ├── scripts/
-│   ├── core/                 # 纯确定性 GDScript 仿真层（无渲染依赖）
-│   │   ├── heroes/           # 10 位英雄技能控制器与目录
+│   ├── core/                 # 纯确定性 GDScript 仿真层（无渲染依赖，含 MatchRosterFactory / MatchWinRules）
+│   │   ├── heroes/           # 全 10 位英雄技能控制器（含 hook_caster.gd）与目录
 │   │   ├── modes/            # 12 大 PvP/娱乐玩法 + 11 关 PvE 战役（专属机制/对白/评级）
 │   │   └── meta/             # 局外养成与 user://save.json 持久化管理
 │   ├── net/                  # NetSync 二进制输入帧、确定性校验码、ENet LAN 与 WebSocket 联机
 │   ├── audio/                # 程序化战斗音效合成器
-│   ├── view/                 # 3D 场景、Blender GLB 绑定、BattleMaterials 三档画质 PBR 卡通描边引擎
-│   └── ui/                   # 7 标签主大厅（MainLobby）、羊皮纸 HUD、对白/必杀特写与触控摇杆
-└── tests/run_tests.gd        # 自动化无头测试套件（281 项断言 · 0 报错 · 0 泄漏）
+│   ├── view/                 # 3D 场景、Blender GLB 绑定、BattleMaterials 共享材质/三档画质引擎与精简兜底构造器
+│   └── ui/                   # 7 标签主大厅（MainLobby）、羊皮纸 HUD、BattleHudModals、对白/必杀特写与触控摇杆
+└── tests/
+    ├── run_tests.gd          # 无头测试统一入口与 main.tscn 实时集成测试（294 项断言 · 0 报错 · 0 泄漏）
+    └── suites/               # 5 个分域测试套件（核心物理 / 10 英雄 / 12+11 玩法 / 成长联机与锁步矩阵 / 3D 渲染）
 ```
 
 完整里程碑记录请查看 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)。
