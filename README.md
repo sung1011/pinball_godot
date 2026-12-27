@@ -73,12 +73,13 @@ blender -b -P tools/blender/build_arena_props_glb.py
 | **鼠标右键 / `Esc`** | 取消技能瞄准 / 关闭弹窗 / 跳过倒计时 |
 | **`R`** | 立即重开本局 |
 | **`V`** | 循环切换「2.5D 全景 / 2.5D 跟随 / 经典俯视」三档镜头 |
-| **`Q` / 顶栏画质按钮** | 循环切换「低(省电) / 中(Web推荐) / 高(全开)」三档画质（实时开关阴影、描边、法线与泛光） |
+| **`Q` / 顶栏画质按钮** | 循环切换「低 / 中 / 高」三档画质（实时开关阴影、描边、法线与泛光） |
+| **`F3`** | 开关性能监控浮层（实时显示 FPS、DrawCalls、三角面数与材质共享率） |
 | **`H` / `F1` / 右上 `?`** | 打开或关闭玩法与操作说明 |
 
 ## 运行自动化无头测试
 
-使用 Godot 4.8 命令行可无界面校验全部物理、拼枪公式、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 微表面法线/卡通描边、三档画质实时切换、场地道具 GLB、全 12 玩法、11 关 PvE 专属机制与剧情对白、7 标签主大厅（含 Web 端 WebSocket 联机守卫）、局外养成存档、ENet/WebSocket 联机主机与帧同步确定性校验（**277 项断言**）：
+使用 Godot 4.8 命令行可无界面校验全部物理、拼枪公式、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 共享材质缓存/选择性描边、三档画质实时切换、场地道具 GLB、全 12 玩法、11 关 PvE 专属机制与剧情对白、7 标签主大厅（含 Web 端 WebSocket 联机守卫）、局外养成存档、ENet/WebSocket 联机主机与帧同步确定性校验（**281 项断言 · 0 报错 · 0 内存泄漏**）：
 
 ```bash
 godot --headless --path . --import
@@ -113,7 +114,7 @@ pinball_godot/
 │   ├── audio/                # 程序化战斗音效合成器
 │   ├── view/                 # 3D 场景、Blender GLB 绑定、BattleMaterials 三档画质 PBR 卡通描边引擎
 │   └── ui/                   # 7 标签主大厅（MainLobby）、羊皮纸 HUD、对白/必杀特写与触控摇杆
-└── tests/run_tests.gd        # 自动化无头测试套件（277 项断言）
+└── tests/run_tests.gd        # 自动化无头测试套件（281 项断言 · 0 报错 · 0 泄漏）
 ```
 
 完整里程碑记录请查看 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)。

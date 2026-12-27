@@ -108,6 +108,7 @@ func _process(_delta: float) -> bool:
 		_boot_ctrl.hud.show_pve_dialogue("校场总教官", "hook", "测试对白", "intro")
 		_boot_ctrl.hud.show_ult_cutin("hook", "无畏冲锋")
 		_assert(_boot_ctrl.hud._dialogue_panel.visible and _boot_ctrl.hud._cutin_panel.visible, "PvE Story Dialogue and Ult Cut-In banners display cleanly")
+		_assert(_boot_ctrl.hud.toggle_perf_overlay() and not _boot_ctrl.hud.toggle_perf_overlay(), "F3 performance telemetry overlay toggles cleanly")
 		_boot_ctrl.session.skip_countdown()
 	elif _boot_frames == 6 and _boot_ctrl != null:
 		_assert(_boot_ctrl.session.phase == PinballConstants.PHASE_PLAYING, "Live scene enters playing phase")
@@ -1093,7 +1094,7 @@ func _find_enhanced_glb_mat(node: Node) -> StandardMaterial3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null and mi.mesh.get_surface_count() > 0:
 			var sm := mi.get_surface_override_material(0) as StandardMaterial3D
-			if sm != null and sm.normal_enabled and sm.normal_texture != null:
+			if sm != null and sm.normal_enabled and sm.normal_texture != null and sm.next_pass != null:
 				return sm
 	for ch in node.get_children():
 		var found := _find_enhanced_glb_mat(ch)
@@ -1127,9 +1128,9 @@ func _test_all_10_hero_3d_rigs() -> void:
 			enh_mat != null
 			and enh_mat.diffuse_mode == BaseMaterial3D.DIFFUSE_TOON
 			and enh_mat.next_pass == outline_m
-			and not rig._barding_mats.is_empty()
-			and not rig._weapon_tip_mats.is_empty(),
-			"Hero '%s' GLB applies BattleMaterials micro-detail normal map, toon shading, ink outline, and dynamic barding/weapon hooks" % hid
+			and rig._barding_mats.size() == 1
+			and rig._weapon_tip_mats.size() == 1,
+			"Hero '%s' GLB applies BattleMaterials micro-detail normal map, toon shading, ink outline, and single-slot barding/weapon hooks" % hid
 		)
 		_assert(
 			mesh_cnt >= 20
@@ -1146,6 +1147,27 @@ func _test_all_10_hero_3d_rigs() -> void:
 		if hid != "nail" and hid != "well":
 			_assert(rig._cape_pivot != null and rig._cape_pivot.rotation.z < -0.1, "Hero '%s' animates fluttering cape/scarf" % hid)
 		rig.free()
+
+	# Verify P1 GPU material sharing across two knights of the same hero (static armor shared, dynamic barding unique)
+	var b_a := KnightBody.create(11, "red", 1, true, Vector2(12.0, 10.0), Vector2.RIGHT, "hook")
+	var b_b := KnightBody.create(12, "blue", 1, false, Vector2(22.0, 10.0), Vector2.LEFT, "hook")
+	var rig_a := Knight3D.new()
+	var rig_b := Knight3D.new()
+	rig_a.setup(b_a)
+	rig_b.setup(b_b)
+	var mat_a := _find_enhanced_glb_mat(rig_a._horse_root)
+	var mat_b := _find_enhanced_glb_mat(rig_b._horse_root)
+	_assert(
+		mat_a != null and mat_a == mat_b and rig_a._barding_mats[0] != rig_b._barding_mats[0],
+		"BattleMaterials shares static hero materials across knights while keeping per-knight barding independent"
+	)
+	var cstats := BattleMaterials.get_cache_stats()
+	_assert(
+		int(cstats["shared_hits"]) >= 80 and float(cstats["hit_ratio"]) >= 0.35 and int(cstats["outlines_skipped"]) > 0,
+		"BattleMaterials cache hits >=80 (ratio %.0f%%) and selective outlines skip tiny detail passes" % (float(cstats["hit_ratio"]) * 100.0)
+	)
+	rig_a.free()
+	rig_b.free()
 
 	# Verify all 11 PvE chapter stories, unique Ch1 flag mechanic, Ch3 heal font, and S-grade rating
 	for cid in PveCampaignMode.PVE_IDS:

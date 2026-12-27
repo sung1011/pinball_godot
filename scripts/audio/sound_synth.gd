@@ -31,7 +31,7 @@ func _exit_tree() -> void:
 
 
 func play(sfx_name: String, volume_db: float = -6.0, pitch_jitter: float = 0.06) -> void:
-	if muted or not _streams.has(sfx_name) or _players.is_empty():
+	if muted or DisplayServer.get_name() == "headless" or not _streams.has(sfx_name) or _players.is_empty():
 		return
 	var p := _players[_next_player]
 	_next_player = (_next_player + 1) % _players.size()

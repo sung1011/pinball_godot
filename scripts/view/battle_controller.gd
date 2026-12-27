@@ -336,6 +336,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key_ev.keycode == KEY_Q:
 			cycle_quality_level()
 			return
+		if key_ev.keycode == KEY_F3:
+			hud.toggle_perf_overlay()
+			return
 		if key_ev.keycode == KEY_H or key_ev.keycode == KEY_F1:
 			hud.toggle_help()
 			return

@@ -107,6 +107,9 @@ var _result_reason_lbl: Label
 var _result_stats_lbl: Label
 var meta_modals: MetaModals
 var main_lobby: MainLobby
+var _perf_panel: PanelContainer
+var _perf_lbl: Label
+var _perf_accum: float = 0.0
 
 var _toasts: Array[Dictionary] = []
 var _floats: Array[Dictionary] = []
@@ -175,6 +178,22 @@ func _build_ui() -> void:
 	main_lobby = MainLobby.new()
 	main_lobby.visible = false
 	root.add_child(main_lobby)
+
+	_perf_panel = PanelContainer.new()
+	_perf_panel.anchor_left = 0.0
+	_perf_panel.anchor_top = 0.0
+	_perf_panel.offset_left = 12
+	_perf_panel.offset_top = 10
+	_perf_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_perf_panel.add_theme_stylebox_override("panel", _make_box_style(Color(0.08, 0.07, 0.06, 0.82), GOLD, 1, 8))
+	_perf_panel.visible = false
+	root.add_child(_perf_panel)
+
+	_perf_lbl = Label.new()
+	_perf_lbl.text = "FPS -- | DC --"
+	_perf_lbl.add_theme_font_size_override("font_size", 12)
+	_perf_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 0.78))
+	_perf_panel.add_child(_perf_lbl)
 
 
 func _build_top_bar(root: Control) -> void:
@@ -1321,6 +1340,31 @@ func set_quality_label(quality_label: String) -> void:
 		_quality_btn.text = "画质: %s (Q)" % quality_label
 	if main_lobby != null:
 		main_lobby.set_quality_label(quality_label)
+	if _perf_panel != null and _perf_panel.visible:
+		_refresh_perf_text()
+
+
+func toggle_perf_overlay() -> bool:
+	if _perf_panel == null:
+		return false
+	_perf_panel.visible = not _perf_panel.visible
+	if _perf_panel.visible:
+		_perf_accum = 0.0
+		_refresh_perf_text()
+	return _perf_panel.visible
+
+
+func _refresh_perf_text() -> void:
+	if _perf_lbl == null:
+		return
+	var fps := Engine.get_frames_per_second()
+	var dc := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	var cs := BattleMaterials.get_cache_stats()
+	var hit_pct := int(round(float(cs.get("hit_ratio", 0.0)) * 100.0))
+	_perf_lbl.text = "FPS %d | DC %d | 面 %d | 画质:%s | 材质共享 %d%%" % [
+		fps, dc, prims, BattleMaterials.get_quality_label(), hit_pct
+	]
 
 
 func push_toast(text: String, accent: Color = GOLD) -> void:
@@ -1358,6 +1402,11 @@ func spawn_float_text(world_pos: Vector3, text: String, color: Color, big: bool 
 
 
 func sync_state(session: MatchSession, camera: Camera3D, dt: float) -> void:
+	if _perf_panel != null and _perf_panel.visible:
+		_perf_accum += dt
+		if _perf_accum >= 0.25:
+			_perf_accum = 0.0
+			_refresh_perf_text()
 	if session.player_hero_id != _current_hero_id:
 		refresh_hero_ui(session.player_hero_id)
 	_current_mode_id = session.mode

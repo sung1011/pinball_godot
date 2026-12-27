@@ -173,7 +173,7 @@ func update_aim_telegraph(player: KnightBody, preview: Dictionary, pointer_valid
 		var half_rad: float = float(preview.get("half_rad", 0.3))
 		var fill_col := Color(1.0, 0.78, 0.22, 0.28) if int(preview["slot"]) == 1 else Color(1.0, 0.45, 0.16, 0.28)
 		var segs := 18
-		_aim_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		_aim_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _aim_mat)
 		for i in range(segs):
 			var a0 := base_ang - half_rad + (half_rad * 2.0) * (float(i) / float(segs))
 			var a1 := base_ang - half_rad + (half_rad * 2.0) * (float(i + 1) / float(segs))
@@ -191,7 +191,7 @@ func update_aim_telegraph(player: KnightBody, preview: Dictionary, pointer_valid
 		var center: Vector2 = preview.get("center", player.pos)
 		var col := Color(1.0, 0.85, 0.22, 0.25) if int(preview["slot"]) == 5 else Color(0.32, 0.88, 1.0, 0.24)
 		var rim_col := Color(col.r, col.g, col.b, 0.72)
-		_aim_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		_aim_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _aim_mat)
 		_draw_ring_strip(_aim_mesh, center, 0.0, rng, 0.09, col, 28)
 		_draw_ring_strip(_aim_mesh, center, maxf(0.1, rng - 0.16), rng, 0.11, rim_col, 28)
 		_aim_mesh.surface_end()
@@ -199,7 +199,7 @@ func update_aim_telegraph(player: KnightBody, preview: Dictionary, pointer_valid
 		var p0: Vector2 = preview.get("p0", player.pos)
 		var p1: Vector2 = preview.get("p1", player.pos + dir * rng)
 		var hw: float = float(preview.get("half_width", 0.65))
-		_aim_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		_aim_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _aim_mat)
 		_draw_ground_band(_aim_mesh, p0, p1, hw, 0.09, Color(0.95, 0.82, 0.28, 0.34))
 		_aim_mesh.surface_end()
 	elif shape == "lane" or shape == "arrow" or shape == "ult_arrow":
@@ -215,7 +215,7 @@ func update_aim_telegraph(player: KnightBody, preview: Dictionary, pointer_valid
 		var w_a := tip_base + Vector3(perp.x * 1.9, 0.0, perp.y * 1.9)
 		var w_b := tip_base - Vector3(perp.x * 1.9, 0.0, perp.y * 1.9)
 
-		_aim_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		_aim_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _aim_mat)
 		for v in [p_a, p_b, p_c, p_b, p_d, p_c, w_a, w_b, tip]:
 			_aim_mesh.surface_set_color(col)
 			_aim_mesh.surface_add_vertex(v)
@@ -294,7 +294,7 @@ func update_arena_fields(session: MatchSession) -> void:
 	):
 		return
 
-	_field_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	_field_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _field_mat)
 
 	if f != null:
 		# Ring Trap Cages (vertical glowing fence + floor ring)

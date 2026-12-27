@@ -81,7 +81,7 @@ func apply_quality(level: int) -> void:
 	BattleMaterials.apply_quality_to_subtree(self, lv)
 
 
-func _instantiate_prop_glb(prop_name: String, with_outline: bool = true) -> Dictionary:
+func _instantiate_prop_glb(prop_name: String, with_outline: bool = true, mutable: bool = false) -> Dictionary:
 	var scene: PackedScene = _prop_glb_cache.get(prop_name)
 	if scene == null:
 		var path := "res://assets/models/props/%s.glb" % prop_name
@@ -94,7 +94,7 @@ func _instantiate_prop_glb(prop_name: String, with_outline: bool = true) -> Dict
 		var inst := scene.instantiate() as Node3D
 		if inst != null:
 			loaded_prop_glbs += 1
-			var mats := BattleMaterials.enhance_prop_glb(inst, with_outline)
+			var mats := BattleMaterials.enhance_prop_glb(inst, with_outline, mutable)
 			return {"node": inst, "mats": mats}
 	return {}
 
@@ -533,7 +533,7 @@ func _build_control_props() -> void:
 	_altar_ring_node.add_child(_altar_bell_pivot)
 	_altar_bell_mats.clear()
 
-	var glb_bell := _instantiate_prop_glb("holy_bell", true)
+	var glb_bell := _instantiate_prop_glb("holy_bell", true, true)
 	if not glb_bell.is_empty():
 		var b_node: Node3D = glb_bell["node"]
 		var scale_f := PinballConstants.ALTAR_BELL_RADIUS / 1.05
@@ -611,7 +611,7 @@ func _build_potion_nodes() -> void:
 	add_child(_potion_root)
 
 	_potion_crystal_mats.clear()
-	var glb_ch := _instantiate_prop_glb("royal_chalice", true)
+	var glb_ch := _instantiate_prop_glb("royal_chalice", true, true)
 	if not glb_ch.is_empty():
 		_potion_crystal = glb_ch["node"]
 		_potion_crystal.position.y = 0.55
