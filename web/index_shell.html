@@ -3,6 +3,10 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+		<meta name="theme-color" content="#1e150c">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 		<title>$GODOT_PROJECT_NAME</title>
 		<style>
 html, body, #canvas {
@@ -33,6 +37,33 @@ html, body {
 	outline: none;
 }
 
+#fullscreen-btn {
+	position: fixed;
+	top: 8px;
+	left: 8px;
+	z-index: 15;
+	width: 30px;
+	height: 30px;
+	border-radius: 8px;
+	border: 1.5px solid rgba(212, 161, 42, 0.72);
+	background: rgba(34, 22, 12, 0.62);
+	color: #f6e4b4;
+	font-size: 14px;
+	line-height: 1;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	opacity: 0.48;
+	transition: opacity 0.18s ease, background 0.18s ease;
+}
+
+#fullscreen-btn:hover, #fullscreen-btn:focus-visible {
+	opacity: 0.96;
+	background: rgba(58, 38, 18, 0.92);
+	outline: none;
+}
+
 #status {
 	position: fixed;
 	inset: 0;
@@ -41,7 +72,7 @@ html, body {
 	justify-content: center;
 	align-items: center;
 	background: radial-gradient(circle at 50% 38%, rgba(56, 40, 22, 0.96) 0%, rgba(20, 15, 10, 0.99) 100%);
-	z-index: 10;
+	z-index: 25;
 	padding: 20px;
 	box-sizing: border-box;
 	transition: opacity 0.25s ease;
@@ -104,6 +135,7 @@ html, body {
 	font-size: 12px;
 	color: #704b24;
 	line-height: 1.5;
+	min-height: 36px;
 }
 
 #status-notice {
@@ -166,6 +198,8 @@ html, body {
 			请启用 JavaScript 以运行《骑士冲杀 2.5D/3D》。
 		</noscript>
 
+		<button id="fullscreen-btn" type="button" title="切换全屏 (Fullscreen)" aria-label="切换全屏">⛶</button>
+
 		<div id="portrait-banner" class="visible">
 			<span>📱 建议横屏游玩，获得完整战场视野</span>
 			<button type="button" onclick="document.getElementById('portrait-banner').classList.remove('visible')">知道了</button>
@@ -179,7 +213,7 @@ html, body {
 					<div id="progress-fill"></div>
 				</div>
 				<div id="status-meta">正在初始化引擎与 3D 战场资源...</div>
-				<div id="status-tip">💡 提示：移动鼠标/左下触控摇杆引导冲锋 · 按 1-5 释放技能 · 按 Q 可随时切换画质档位</div>
+				<div id="status-tip">💡 提示：移动鼠标/左下触控摇杆引导冲锋 · 按 1-5 释放技能 · 按 O 打开设置与单人暂停</div>
 				<div id="status-notice"></div>
 			</div>
 		</div>
@@ -195,18 +229,50 @@ const engine = new Engine(GODOT_CONFIG);
 	const statusOverlay = document.getElementById('status');
 	const progressFill = document.getElementById('progress-fill');
 	const statusMeta = document.getElementById('status-meta');
+	const statusTip = document.getElementById('status-tip');
 	const statusNotice = document.getElementById('status-notice');
+	const fsBtn = document.getElementById('fullscreen-btn');
+
+	// Rotate medieval gameplay tips while loading
+	const tips = [
+		'💡 提示：移动鼠标/左下触控摇杆引导冲锋 · 按 1-5 释放技能 · 按 O 打开设置与单人暂停',
+		'⚔ 技巧：直道加速至极速迎面拼枪可触发「破势」，大幅压制对手反击伤害！',
+		'🛡 偏好：按 O 打开设置可开启「智能施法 (一键直放)」、调节中世纪战乐与画质档位',
+		'🐎 玩法：支持 12 种竞技/娱乐模式与 11 关 PvE Boss 战役，所有进度与设置自动存档',
+	];
+	let tipIdx = 0;
+	const tipTimer = setInterval(function () {
+		tipIdx = (tipIdx + 1) % tips.length;
+		statusTip.textContent = tips[tipIdx];
+	}, 3200);
 
 	// Prevent browser context menu on canvas so right-click cleanly cancels aimed skills.
 	canvas.addEventListener('contextmenu', function (e) {
 		e.preventDefault();
 	});
 
+	// Subtle top-left Fullscreen toggle button when supported by browser
+	if (document.fullscreenEnabled && fsBtn) {
+		fsBtn.style.display = 'inline-flex';
+		fsBtn.addEventListener('click', function () {
+			if (!document.fullscreenElement) {
+				document.documentElement.requestFullscreen().catch(function () {});
+			} else {
+				document.exitFullscreen().catch(function () {});
+			}
+			canvas.focus();
+		});
+		document.addEventListener('fullscreenchange', function () {
+			fsBtn.textContent = document.fullscreenElement ? '✕' : '⛶';
+		});
+	}
+
 	let initializing = true;
 
 	function hideOverlay() {
 		if (!initializing) return;
 		initializing = false;
+		clearInterval(tipTimer);
 		statusOverlay.style.opacity = '0';
 		setTimeout(function () {
 			if (statusOverlay.parentNode) {
@@ -217,6 +283,7 @@ const engine = new Engine(GODOT_CONFIG);
 
 	function displayFailureNotice(err) {
 		console.error(err);
+		clearInterval(tipTimer);
 		const msg = (err instanceof Error) ? err.message : (typeof err === 'string' ? err : '发生未知错误，请刷新重试。');
 		statusNotice.textContent = msg;
 		statusNotice.style.display = 'block';

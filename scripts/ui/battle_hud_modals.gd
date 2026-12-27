@@ -1,16 +1,19 @@
 class_name BattleHudModals
 extends Control
 
-## In-battle modal overlays extracted from BattleHud:
+## In-battle & lobby modal overlays extracted from BattleHud:
 ## - 10-Hero Roster Picker (hotkey C / Tab)
 ## - 12-Mode Arena Hall Picker (hotkey M)
 ## - Controls & Rules Help Sheet (hotkey H / F1)
+## - System Settings & Solo-Battle Pause Modal (hotkey O / F2)
 ## - End-of-Match Result & Scoreboard Modal
 
 signal hero_selected(hero_id: String)
 signal mode_selected(mode_id: String)
 signal restart_requested()
 signal lobby_requested()
+signal setting_changed(key: String, value: Variant)
+signal settings_reset_requested()
 
 const PARCHMENT := Color(0.95, 0.90, 0.78, 0.95)
 const WOOD_BORDER := Color(0.32, 0.20, 0.10, 1.0)
@@ -35,6 +38,13 @@ var _mode_overlay: ColorRect
 var _mode_card_styles: Dictionary = {} # mode_id -> StyleBoxFlat
 
 var _help_overlay: ColorRect
+var _settings_overlay: ColorRect
+var _settings_title_lbl: Label
+var _settings_sub_lbl: Label
+var _settings_close_btn: Button
+var _settings_buttons: Dictionary = {} # key -> Button
+var _settings_state: Dictionary = {}
+
 var _result_overlay: ColorRect
 var _result_standee: TextureRect
 var _result_title_lbl: Label
@@ -52,6 +62,7 @@ func _ready() -> void:
 	_build_hero_picker_modal()
 	_build_mode_picker_modal()
 	_build_help_modal()
+	_build_settings_modal()
 	_build_result_modal()
 
 
@@ -106,6 +117,7 @@ func toggle_hero_picker() -> bool:
 	if _hero_overlay.visible:
 		_mode_overlay.visible = false
 		_help_overlay.visible = false
+		_settings_overlay.visible = false
 		_update_hero_picker_preview(_current_hero_id)
 	return _hero_overlay.visible
 
@@ -115,6 +127,7 @@ func toggle_mode_picker(active_mode: String) -> bool:
 	if _mode_overlay.visible:
 		_hero_overlay.visible = false
 		_help_overlay.visible = false
+		_settings_overlay.visible = false
 		_highlight_mode_cards(active_mode)
 	return _mode_overlay.visible
 
@@ -124,17 +137,79 @@ func toggle_help() -> bool:
 	if _help_overlay.visible:
 		_hero_overlay.visible = false
 		_mode_overlay.visible = false
+		_settings_overlay.visible = false
 	return _help_overlay.visible
+
+
+func toggle_settings(settings_dict: Dictionary, in_lobby_now: bool, net_active: bool) -> bool:
+	_settings_overlay.visible = not _settings_overlay.visible
+	if _settings_overlay.visible:
+		_hero_overlay.visible = false
+		_mode_overlay.visible = false
+		_help_overlay.visible = false
+		refresh_settings(settings_dict, in_lobby_now, net_active)
+	return _settings_overlay.visible
+
+
+func refresh_settings(settings_dict: Dictionary, in_lobby_now: bool, net_active: bool) -> void:
+	_settings_state = settings_dict.duplicate(true)
+	if _settings_title_lbl == null:
+		return
+	var paused_solo := (not in_lobby_now) and (not net_active)
+	_settings_title_lbl.text = "系统设置 · 战斗已暂停" if paused_solo else "系统设置"
+	_settings_sub_lbl.text = (
+		"所有偏好自动保存至本地存档（含画质、视角、音效、战乐、手感与上次出战配置）。单人对局打开此界面自动暂停。"
+		if paused_solo else
+		"所有偏好自动保存至本地存档（含画质、视角、音效、战乐、手感与上次出战配置）。联机对战中不暂停实时时钟。"
+	)
+	_settings_close_btn.text = "继续战斗 (Esc)" if paused_solo else "返回 (Esc)"
+
+	var q_lv := int(_settings_state.get("quality_level", BattleMaterials.get_quality_level()))
+	if q_lv < 0:
+		q_lv = BattleMaterials.get_quality_level()
+	var q_names := ["低 (极速)", "中 (均衡)", "高 (精细)"]
+	var cam_lv := clampi(int(_settings_state.get("camera_mode", 0)), 0, 2)
+	var cam_names := ["2.5D全景", "2.5D跟随", "经典俯视"]
+	var is_muted := bool(_settings_state.get("muted", false))
+	var bgm_on := bool(_settings_state.get("bgm_enabled", true))
+	var sfx_v := float(_settings_state.get("sfx_volume", 0.85))
+	var bgm_v := float(_settings_state.get("bgm_volume", 0.55))
+	var shake_on := bool(_settings_state.get("screen_shake", true))
+	var hitstop_on := bool(_settings_state.get("hitstop", true))
+	var qcast_on := bool(_settings_state.get("quick_cast", false))
+
+	_set_setting_btn_text("quality_level", "画质档位 (Q)：%s" % q_names[clampi(q_lv, 0, 2)], true)
+	_set_setting_btn_text("camera_mode", "默认镜头 (V)：%s" % cam_names[cam_lv], true)
+	_set_setting_btn_text("muted", "全部音频：%s" % ("已静音" if is_muted else "开启"), not is_muted)
+	_set_setting_btn_text("bgm_enabled", "中世纪战乐 (BGM)：%s" % ("开启" if bgm_on else "关闭"), bgm_on and not is_muted)
+	_set_setting_btn_text("sfx_volume", "战斗音效音量：%d%%" % int(round(sfx_v * 100.0)), sfx_v > 0.05 and not is_muted)
+	_set_setting_btn_text("bgm_volume", "战乐音量：%d%%" % int(round(bgm_v * 100.0)), bgm_v > 0.05 and bgm_on and not is_muted)
+	_set_setting_btn_text("quick_cast", "技能施法：%s" % ("智能施法 (一键直放)" if qcast_on else "经典两段瞄准"), qcast_on)
+	_set_setting_btn_text("screen_shake", "屏幕震动反馈：%s" % ("开启" if shake_on else "关闭"), shake_on)
+	_set_setting_btn_text("hitstop", "重击微顿帧：%s" % ("开启" if hitstop_on else "关闭"), hitstop_on)
+
+
+func _set_setting_btn_text(key: String, txt: String, highlight: bool) -> void:
+	if not _settings_buttons.has(key):
+		return
+	var btn: Button = _settings_buttons[key]
+	btn.text = txt
+	btn.add_theme_stylebox_override("normal", _box(Color(0.99, 0.93, 0.72) if highlight else Color(0.90, 0.85, 0.75), GOLD if highlight else WOOD_BORDER, 2, 10))
+
+
+func is_settings_open() -> bool:
+	return _settings_overlay != null and _settings_overlay.visible
 
 
 func close_non_result() -> void:
 	_hero_overlay.visible = false
 	_mode_overlay.visible = false
 	_help_overlay.visible = false
+	_settings_overlay.visible = false
 
 
 func is_any_open() -> bool:
-	return _help_overlay.visible or _result_overlay.visible or _hero_overlay.visible or _mode_overlay.visible
+	return _help_overlay.visible or _settings_overlay.visible or _result_overlay.visible or _hero_overlay.visible or _mode_overlay.visible
 
 
 func sync_result(session: MatchSession, in_lobby: bool) -> void:
@@ -502,8 +577,8 @@ func _build_help_modal() -> void:
 • 大混战：四军争霸(2v2v2v2) · 八骑赏金(猎金金冠) · 铁骑吃鸡(破箱构筑+圆焰缩圈)
 • 趣味娱乐：炙弹传劫(8骑热山芋) · 疾驰挑金环(4骑穿环) · 铁蹄狂飙(8骑3圈赛道) · 圣殿弹珠台(4骑街机Fever)
 
-【释放方式】1-4 技能 / 5(空格) 必杀：按一次进瞄准预览，再按同键或左键确认释放，右键/Esc 取消。
-【快捷键】C/Tab 选英雄 · M 选玩法 · [ / ] 切英雄 · R 重开 · V 切镜头 · Q 切画质 · F3 性能 · ? 说明"""
+【释放方式】1-4 技能 / 5(空格) 必杀：默认两段瞄准释放（可在设置中切换为「智能施法」一键直放），右键/Esc 取消。
+【快捷键】C/Tab 选英雄 · M 选玩法 · [ / ] 切英雄 · R 重开 · V 切镜头 · Q 切画质 · O/F2 设置与暂停 · F3 性能 · ? 说明"""
 	vb.add_child(body)
 
 	var close_btn := _btn("知道了")
@@ -511,6 +586,114 @@ func _build_help_modal() -> void:
 	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close_btn.pressed.connect(func() -> void: _help_overlay.visible = false)
 	vb.add_child(close_btn)
+
+
+func _build_settings_modal() -> void:
+	_settings_overlay = ColorRect.new()
+	_settings_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.color = Color(0.05, 0.04, 0.03, 0.68)
+	_settings_overlay.visible = false
+	add_child(_settings_overlay)
+
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -350
+	panel.offset_right = 350
+	panel.offset_top = -235
+	panel.offset_bottom = 235
+	panel.add_theme_stylebox_override("panel", _box(PARCHMENT, GOLD, 3, 16))
+	_settings_overlay.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+
+	_settings_title_lbl = Label.new()
+	_settings_title_lbl.text = "系统设置"
+	_settings_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_settings_title_lbl.add_theme_font_size_override("font_size", 22)
+	_settings_title_lbl.add_theme_color_override("font_color", INK_DARK)
+	vb.add_child(_settings_title_lbl)
+
+	_settings_sub_lbl = Label.new()
+	_settings_sub_lbl.text = "所有偏好自动保存至本地存档。"
+	_settings_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_settings_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_settings_sub_lbl.add_theme_font_size_override("font_size", 12)
+	_settings_sub_lbl.add_theme_color_override("font_color", Color(0.45, 0.30, 0.14))
+	vb.add_child(_settings_sub_lbl)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	vb.add_child(grid)
+
+	var keys: Array[String] = [
+		"quality_level", "camera_mode",
+		"muted", "bgm_enabled",
+		"sfx_volume", "bgm_volume",
+		"quick_cast", "screen_shake",
+		"hitstop",
+	]
+	for key in keys:
+		var k := key
+		var btn := _btn(k)
+		btn.custom_minimum_size = Vector2(310, 44)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(func() -> void: _on_setting_button_pressed(k))
+		grid.add_child(btn)
+		_settings_buttons[k] = btn
+
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_CENTER
+	footer.add_theme_constant_override("separation", 14)
+	vb.add_child(footer)
+
+	var reset_btn := _btn("恢复默认设置")
+	reset_btn.custom_minimum_size = Vector2(150, 40)
+	reset_btn.pressed.connect(func() -> void: settings_reset_requested.emit())
+	footer.add_child(reset_btn)
+
+	_settings_close_btn = _btn("继续战斗 (Esc)")
+	_settings_close_btn.custom_minimum_size = Vector2(160, 40)
+	_settings_close_btn.add_theme_stylebox_override("normal", _box(Color(0.98, 0.84, 0.36), GOLD, 2, 10))
+	_settings_close_btn.pressed.connect(func() -> void: _settings_overlay.visible = false)
+	footer.add_child(_settings_close_btn)
+
+
+func _on_setting_button_pressed(key: String) -> void:
+	match key:
+		"quality_level":
+			var cur := int(_settings_state.get("quality_level", BattleMaterials.get_quality_level()))
+			if cur < 0:
+				cur = BattleMaterials.get_quality_level()
+			setting_changed.emit("quality_level", (cur + 1) % 3)
+		"camera_mode":
+			var cur := int(_settings_state.get("camera_mode", 0))
+			setting_changed.emit("camera_mode", (cur + 1) % 3)
+		"muted":
+			setting_changed.emit("muted", not bool(_settings_state.get("muted", false)))
+		"bgm_enabled":
+			setting_changed.emit("bgm_enabled", not bool(_settings_state.get("bgm_enabled", true)))
+		"sfx_volume":
+			var v := float(_settings_state.get("sfx_volume", 0.85))
+			var nxt := 0.45 if v >= 0.95 else (0.85 if v < 0.65 else 1.0)
+			setting_changed.emit("sfx_volume", nxt)
+		"bgm_volume":
+			var v := float(_settings_state.get("bgm_volume", 0.55))
+			var nxt := 0.30 if v >= 0.80 else (0.55 if v < 0.45 else 0.85)
+			setting_changed.emit("bgm_volume", nxt)
+		"quick_cast":
+			setting_changed.emit("quick_cast", not bool(_settings_state.get("quick_cast", false)))
+		"screen_shake":
+			setting_changed.emit("screen_shake", not bool(_settings_state.get("screen_shake", true)))
+		"hitstop":
+			setting_changed.emit("hitstop", not bool(_settings_state.get("hitstop", true)))
 
 
 func _build_result_modal() -> void:

@@ -44,6 +44,18 @@ static func _test_meta_progression_and_save(t) -> void:
 	var b_claim := m.claim_bounty("kills_10")
 	t.check(bool(b_claim["ok"]) and int(b_claim["reward"]) == 220, "Daily Bounty kills_10 auto-completes and pays 220g")
 
+	# Player preference settings (v3) roundtrip + reset + v2 backwards compatibility
+	m.set_setting("quality_level", 1, false)
+	m.set_setting("camera_mode", 2, false)
+	m.set_setting("bgm_enabled", false, false)
+	m.set_setting("sfx_volume", 0.45, false)
+	m.set_setting("bgm_volume", 0.85, false)
+	m.set_setting("screen_shake", false, false)
+	m.set_setting("hitstop", false, false)
+	m.set_setting("quick_cast", true, false)
+	m.set_setting("last_hero_id", "prism", false)
+	m.set_setting("last_mode_id", ModeCatalog.MODE_ROYAL_PINBALL, false)
+
 	# Persistent JSON save/load roundtrip
 	t.check(m.save_to_disk(test_path), "MetaProgression writes save JSON to disk")
 	var m2 := MetaProgression.new(test_path, false)
@@ -56,6 +68,34 @@ static func _test_meta_progression_and_save(t) -> void:
 		and int(m2.gear_tiers["armor"]) == 1
 		and bool(m2.pve_cleared.get("pve_ch1", false)),
 		"Save/load roundtrip preserves gold, trophies, tech, mounts, gear, and PvE clears"
+	)
+	t.check(
+		int(m2.get_setting("quality_level")) == 1
+		and int(m2.get_setting("camera_mode")) == 2
+		and not bool(m2.get_setting("bgm_enabled"))
+		and is_equal_approx(float(m2.get_setting("sfx_volume")), 0.45)
+		and is_equal_approx(float(m2.get_setting("bgm_volume")), 0.85)
+		and not bool(m2.get_setting("screen_shake"))
+		and not bool(m2.get_setting("hitstop"))
+		and bool(m2.get_setting("quick_cast"))
+		and str(m2.get_setting("last_hero_id")) == "prism"
+		and str(m2.get_setting("last_mode_id")) == ModeCatalog.MODE_ROYAL_PINBALL,
+		"MetaProgression v3 persists all audio, visual, camera, quick-cast, and last-pick preferences"
+	)
+	m2.reset_settings()
+	t.check(
+		bool(m2.get_setting("bgm_enabled"))
+		and not bool(m2.get_setting("quick_cast"))
+		and str(m2.get_setting("last_hero_id")) == "prism",
+		"reset_settings restores default toggles while preserving last_hero_id"
+	)
+	var m_legacy := MetaProgression.new(test_path, false)
+	m_legacy.from_dict({"version": 2, "gold": 999, "trophies": 450})
+	t.check(
+		m_legacy.gold == 999
+		and bool(m_legacy.get_setting("bgm_enabled"))
+		and bool(m_legacy.get_setting("hitstop")),
+		"MetaProgression loads legacy v2 saves cleanly with default v3 settings"
 	)
 	var abs_save := ProjectSettings.globalize_path(test_path)
 	if FileAccess.file_exists(abs_save):

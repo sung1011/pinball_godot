@@ -20,6 +20,9 @@ signal mute_toggled()
 signal skip_countdown_requested()
 signal lobby_requested()
 signal quality_cycle_requested()
+signal settings_toggle_requested()
+signal setting_changed(key: String, value: Variant)
+signal settings_reset_requested()
 
 const PARCHMENT := Color(0.95, 0.90, 0.78, 0.95)
 const WOOD_BORDER := Color(0.32, 0.20, 0.10, 1.0)
@@ -154,19 +157,21 @@ func _build_ui() -> void:
 	_build_center_overlays(root)
 	_build_story_and_cutin(root)
 
+	meta_modals = MetaModals.new()
+	root.add_child(meta_modals)
+	main_lobby = MainLobby.new()
+	main_lobby.visible = false
+	root.add_child(main_lobby)
+
 	hud_modals = BattleHudModals.new()
 	hud_modals.setup(_load_tex)
 	hud_modals.hero_selected.connect(func(hid: String) -> void: hero_selected.emit(hid))
 	hud_modals.mode_selected.connect(func(mid: String) -> void: mode_selected.emit(mid))
 	hud_modals.restart_requested.connect(func() -> void: restart_requested.emit())
 	hud_modals.lobby_requested.connect(func() -> void: lobby_requested.emit())
+	hud_modals.setting_changed.connect(func(k: String, v: Variant) -> void: setting_changed.emit(k, v))
+	hud_modals.settings_reset_requested.connect(func() -> void: settings_reset_requested.emit())
 	root.add_child(hud_modals)
-
-	meta_modals = MetaModals.new()
-	root.add_child(meta_modals)
-	main_lobby = MainLobby.new()
-	main_lobby.visible = false
-	root.add_child(main_lobby)
 
 	_perf_panel = PanelContainer.new()
 	_perf_panel.anchor_left = 0.0
@@ -336,6 +341,10 @@ func _build_top_bar(root: Control) -> void:
 	meta_btn.add_theme_stylebox_override("normal", _make_box_style(Color(0.86, 0.96, 0.84, 0.96), Color(0.20, 0.65, 0.30), 2, 10))
 	meta_btn.pressed.connect(func() -> void: toggle_meta_modal())
 	toolbar.add_child(meta_btn)
+
+	var settings_btn := _make_hud_btn("设置 (O)")
+	settings_btn.pressed.connect(func() -> void: settings_toggle_requested.emit())
+	toolbar.add_child(settings_btn)
 
 	var toolbar2 := HBoxContainer.new()
 	toolbar2.alignment = BoxContainer.ALIGNMENT_END
@@ -823,6 +832,24 @@ func close_modals() -> void:
 func toggle_help() -> void:
 	if hud_modals != null and hud_modals.toggle_help() and meta_modals != null:
 		meta_modals.close_all()
+
+
+func toggle_settings(settings_dict: Dictionary, in_lobby_now: bool, net_active: bool) -> bool:
+	if hud_modals == null:
+		return false
+	var opened := hud_modals.toggle_settings(settings_dict, in_lobby_now, net_active)
+	if opened and meta_modals != null:
+		meta_modals.close_all()
+	return opened
+
+
+func refresh_settings(settings_dict: Dictionary, in_lobby_now: bool, net_active: bool) -> void:
+	if hud_modals != null:
+		hud_modals.refresh_settings(settings_dict, in_lobby_now, net_active)
+
+
+func is_settings_open() -> bool:
+	return hud_modals != null and hud_modals.is_settings_open()
 
 
 func is_modal_open() -> bool:

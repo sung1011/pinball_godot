@@ -7,6 +7,7 @@ extends RefCounted
 static func run(t) -> void:
 	_test_battle_materials_and_10_hero_rigs(t)
 	_test_fallback_procedural_builders(t)
+	_test_web_font_glyph_coverage(t)
 
 
 static func _test_battle_materials_and_10_hero_rigs(t) -> void:
@@ -106,3 +107,17 @@ static func _test_fallback_procedural_builders(t) -> void:
 		"Lean procedural fallback builders produce full articulated mount+rider+weapon rig"
 	)
 	root.free()
+
+
+static func _test_web_font_glyph_coverage(t) -> void:
+	var font := load("res://assets/fonts/game_font.tres") as Font
+	t.check(font != null, "Bundled Web game_font.tres loads cleanly")
+	if font == null:
+		return
+	var sample_chars := "骑士冲杀智能施法暂停界面精细静音反馈战乐设置画质⚔👑●★"
+	var missing: PackedStringArray = []
+	for i in range(sample_chars.length()):
+		var cp := sample_chars.unicode_at(i)
+		if not font.has_char(cp):
+			missing.append(sample_chars.substr(i, 1))
+	t.check(missing.is_empty(), "Bundled game_font.tres covers all sampled CJK/P3/Symbola glyphs (missing: %s)" % "".join(missing))

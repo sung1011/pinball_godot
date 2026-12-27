@@ -54,9 +54,26 @@ var mount_stars: Dictionary = {"brown_steed": 1} # mount_id -> 1..3
 var equipped_mount: String = "brown_steed"
 var gear_tiers: Dictionary = {"lance": 0, "armor": 0, "horseshoe": 0} # slot -> 0..4
 var bounties: Array[Dictionary] = []
+var settings: Dictionary = {}
 
 var _save_path: String = DEFAULT_SAVE_PATH
 var _autosave_enabled: bool = true
+
+
+static func default_settings() -> Dictionary:
+	return {
+		"quality_level": -1, # -1: auto (medium on Web, high on Desktop), 0..2: explicit
+		"camera_mode": 0, # 0: 2.5D全景, 1: 2.5D跟随, 2: 俯视
+		"muted": false,
+		"bgm_enabled": true,
+		"sfx_volume": 0.85,
+		"bgm_volume": 0.55,
+		"screen_shake": true,
+		"hitstop": true,
+		"quick_cast": false,
+		"last_hero_id": "hook",
+		"last_mode_id": ModeCatalog.MODE_EIGHT_KILL,
+	}
 
 
 func _init(save_path: String = DEFAULT_SAVE_PATH, autosave: bool = true) -> void:
@@ -84,6 +101,31 @@ func _init_defaults() -> void:
 		{"id": "win_2", "title": "常胜将军：赢下 2 场胜利", "goal": 2, "progress": 0, "reward": 260, "claimed": false},
 		{"id": "kills_10", "title": "破阵先锋：累计击破 10 骑", "goal": 10, "progress": 0, "reward": 220, "claimed": false},
 	]
+	settings = default_settings()
+
+
+func get_setting(key: String, fallback: Variant = null) -> Variant:
+	if settings.has(key):
+		return settings[key]
+	var defs := default_settings()
+	if defs.has(key):
+		return defs[key]
+	return fallback
+
+
+func set_setting(key: String, value: Variant, save_now: bool = true) -> void:
+	settings[key] = value
+	if save_now:
+		_maybe_save()
+
+
+func reset_settings() -> void:
+	var keep_hero := str(get_setting("last_hero_id", "hook"))
+	var keep_mode := str(get_setting("last_mode_id", ModeCatalog.MODE_EIGHT_KILL))
+	settings = default_settings()
+	settings["last_hero_id"] = keep_hero
+	settings["last_mode_id"] = keep_mode
+	_maybe_save()
 
 
 func get_rank_info() -> Dictionary:
@@ -289,7 +331,7 @@ func record_match_result(mode_id: String, won: bool, kills_earned: int, pve_grad
 
 func to_dict() -> Dictionary:
 	return {
-		"version": 2,
+		"version": 3,
 		"gold": gold,
 		"trophies": trophies,
 		"total_matches": total_matches,
@@ -302,6 +344,7 @@ func to_dict() -> Dictionary:
 		"equipped_mount": equipped_mount,
 		"gear_tiers": gear_tiers,
 		"bounties": bounties,
+		"settings": settings,
 	}
 
 
@@ -346,6 +389,21 @@ func from_dict(d: Dictionary) -> void:
 					if b["id"] == lb.get("id", ""):
 						b["progress"] = int(lb.get("progress", 0))
 						b["claimed"] = bool(lb.get("claimed", false))
+	if d.get("settings") is Dictionary:
+		var st: Dictionary = d["settings"]
+		settings["quality_level"] = clampi(int(st.get("quality_level", -1)), -1, 2)
+		settings["camera_mode"] = clampi(int(st.get("camera_mode", 0)), 0, 2)
+		settings["muted"] = bool(st.get("muted", false))
+		settings["bgm_enabled"] = bool(st.get("bgm_enabled", true))
+		settings["sfx_volume"] = clampf(float(st.get("sfx_volume", 0.85)), 0.0, 1.0)
+		settings["bgm_volume"] = clampf(float(st.get("bgm_volume", 0.55)), 0.0, 1.0)
+		settings["screen_shake"] = bool(st.get("screen_shake", true))
+		settings["hitstop"] = bool(st.get("hitstop", true))
+		settings["quick_cast"] = bool(st.get("quick_cast", false))
+		var lh := str(st.get("last_hero_id", "hook"))
+		settings["last_hero_id"] = lh if HeroCatalog.HERO_IDS.has(lh) else "hook"
+		var lm := str(st.get("last_mode_id", ModeCatalog.MODE_EIGHT_KILL))
+		settings["last_mode_id"] = lm if (ModeCatalog.is_valid_mode(lm) and not ModeCatalog.is_pve_mode(lm)) else ModeCatalog.MODE_EIGHT_KILL
 
 
 func save_to_disk(path: String = "") -> bool:

@@ -15,6 +15,7 @@ signal ws_join_requested(ws_url: String)
 signal lan_close_requested()
 signal lan_start_requested(mode_id: String, hero_id: String)
 signal quality_cycle_requested()
+signal settings_requested()
 
 const PARCHMENT := Color(0.95, 0.90, 0.78, 0.95)
 const PARCHMENT_SOFT := Color(0.98, 0.94, 0.85, 0.96)
@@ -193,6 +194,10 @@ func _build_shell() -> void:
 	_quality_btn = _btn("画质: 中", false, 12)
 	_quality_btn.pressed.connect(func() -> void: quality_cycle_requested.emit())
 	top_bar.add_child(_quality_btn)
+
+	var settings_btn := _btn("设置 (O)", false, 12)
+	settings_btn.pressed.connect(func() -> void: settings_requested.emit())
+	top_bar.add_child(settings_btn)
 
 	# 2. Navigation Tab Bar (7 Tabs matching original idea9_pinball + LAN/Web)
 	var nav := HBoxContainer.new()

@@ -28,6 +28,10 @@ var _angled_camera: bool = true
 var _cam_follow_pos: Vector2 = PinballConstants.CONTROL_CENTER
 var _shake_remain: float = 0.0
 var _shake_intensity: float = 0.0
+var _screen_shake_enabled: bool = true
+var _hitstop_enabled: bool = true
+var _quick_cast_enabled: bool = false
+var _hitstop_remain: float = 0.0
 
 var _pending_skill_press: int = 0
 var _pending_confirm: bool = false
@@ -38,10 +42,18 @@ var _pointer_logic: Vector2 = PinballConstants.CONTROL_CENTER
 
 
 func _ready() -> void:
-	meta = MetaProgression.new()
-	meta.load_from_disk()
+	var is_headless := DisplayServer.get_name() == "headless"
+	meta = MetaProgression.new(MetaProgression.DEFAULT_SAVE_PATH, not is_headless)
+	if not is_headless:
+		meta.load_from_disk()
 	net_sync = NetSync.new()
-	session = MatchSession.new(PinballConstants.MODE_EIGHT_KILL, 0, "hook", meta)
+	var init_hero := str(meta.get_setting("last_hero_id", "hook"))
+	if not HeroCatalog.HERO_IDS.has(init_hero):
+		init_hero = "hook"
+	var init_mode := str(meta.get_setting("last_mode_id", PinballConstants.MODE_EIGHT_KILL))
+	if not ModeCatalog.is_valid_mode(init_mode) or ModeCatalog.is_pve_mode(init_mode):
+		init_mode = PinballConstants.MODE_EIGHT_KILL
+	session = MatchSession.new(init_mode, 0, init_hero, meta)
 	_cam_follow_pos = session.player_body.pos
 	_spawn_knight_views()
 	_connect_hud()
@@ -50,11 +62,9 @@ func _ready() -> void:
 	if hud.main_lobby != null:
 		hud.main_lobby.bind_context(meta, net_sync, session.player_hero_id, session.mode)
 		hud.main_lobby.show_lobby("play")
+	_apply_saved_settings()
 	_apply_camera_transform(Vector3.ZERO, 0.0)
 	hud.refresh_hero_ui(session.player_hero_id)
-	_sync_camera_label()
-	hud.set_mute_label(sfx.muted)
-	apply_quality_level(BattleMaterials.get_quality_level(), false)
 	if DisplayServer.is_touchscreen_available() and hud.meta_modals != null:
 		hud.meta_modals.set_touch_enabled(true)
 
@@ -83,11 +93,13 @@ func _connect_hud() -> void:
 	hud.mode_toggle_requested.connect(func() -> void: hud.toggle_mode_picker())
 	hud.camera_toggle_requested.connect(_toggle_camera)
 	hud.quality_cycle_requested.connect(cycle_quality_level)
+	hud.settings_toggle_requested.connect(func() -> void: toggle_settings_modal())
+	hud.setting_changed.connect(func(k: String, v: Variant) -> void: apply_setting(k, v, false))
+	hud.settings_reset_requested.connect(_on_settings_reset)
 	hud.restart_requested.connect(_restart_match)
 	hud.lobby_requested.connect(func() -> void: open_lobby("play"))
 	hud.mute_toggled.connect(func() -> void:
-		sfx.muted = not sfx.muted
-		hud.set_mute_label(sfx.muted)
+		apply_setting("muted", not sfx.muted, false)
 	)
 	hud.skip_countdown_requested.connect(func() -> void:
 		session.skip_countdown()
@@ -105,11 +117,89 @@ func _connect_hud() -> void:
 		hud.main_lobby.lan_close_requested.connect(_on_lan_close)
 		hud.main_lobby.lan_start_requested.connect(start_match_from_lobby)
 		hud.main_lobby.quality_cycle_requested.connect(cycle_quality_level)
+		hud.main_lobby.settings_requested.connect(func() -> void: toggle_settings_modal())
 
 
-func apply_quality_level(level: int, notify: bool = true) -> void:
+func _apply_saved_settings() -> void:
+	var saved_q := int(meta.get_setting("quality_level", -1))
+	var eff_q := saved_q if saved_q >= 0 else BattleMaterials.get_quality_level()
+	apply_quality_level(eff_q, false, false)
+
+	_camera_mode = clampi(int(meta.get_setting("camera_mode", 0)), 0, 2)
+	_angled_camera = _camera_mode != 2
+	_sync_camera_label()
+
+	_screen_shake_enabled = bool(meta.get_setting("screen_shake", true))
+	_hitstop_enabled = bool(meta.get_setting("hitstop", true))
+	_quick_cast_enabled = bool(meta.get_setting("quick_cast", false))
+
+	var is_muted := bool(meta.get_setting("muted", false))
+	var bgm_on := bool(meta.get_setting("bgm_enabled", true))
+	var sfx_vol := float(meta.get_setting("sfx_volume", 0.85))
+	var bgm_vol := float(meta.get_setting("bgm_volume", 0.55))
+	sfx.apply_audio_settings(is_muted, bgm_on, sfx_vol, bgm_vol)
+	hud.set_mute_label(is_muted)
+
+
+func is_battle_paused() -> bool:
+	return (not in_lobby) and hud != null and hud.is_settings_open() and (net_sync == null or not net_sync.is_active)
+
+
+func toggle_settings_modal() -> bool:
+	if hud == null:
+		return false
+	sfx.play("ui_click", -8.0, 0.04)
+	var net_on := net_sync != null and net_sync.is_active
+	return hud.toggle_settings(meta.settings, in_lobby, net_on)
+
+
+func apply_setting(key: String, value: Variant, notify: bool = true) -> void:
+	meta.set_setting(key, value, true)
+	match key:
+		"quality_level":
+			apply_quality_level(int(value), notify, false)
+		"camera_mode":
+			_camera_mode = clampi(int(value), 0, 2)
+			_angled_camera = _camera_mode != 2
+			_sync_camera_label()
+		"muted", "bgm_enabled", "sfx_volume", "bgm_volume":
+			sfx.apply_audio_settings(
+				bool(meta.get_setting("muted", false)),
+				bool(meta.get_setting("bgm_enabled", true)),
+				float(meta.get_setting("sfx_volume", 0.85)),
+				float(meta.get_setting("bgm_volume", 0.55))
+			)
+			hud.set_mute_label(sfx.muted)
+		"screen_shake":
+			_screen_shake_enabled = bool(value)
+			if not _screen_shake_enabled:
+				_shake_remain = 0.0
+				_shake_intensity = 0.0
+		"hitstop":
+			_hitstop_enabled = bool(value)
+			if not _hitstop_enabled:
+				_hitstop_remain = 0.0
+		"quick_cast":
+			_quick_cast_enabled = bool(value)
+	sfx.play("ui_click", -8.0, 0.04)
+	if hud != null and hud.is_settings_open():
+		hud.refresh_settings(meta.settings, in_lobby, net_sync != null and net_sync.is_active)
+
+
+func _on_settings_reset() -> void:
+	meta.reset_settings()
+	_apply_saved_settings()
+	sfx.play("ui_click", -8.0, 0.04)
+	if hud != null:
+		hud.refresh_settings(meta.settings, in_lobby, net_sync != null and net_sync.is_active)
+		hud.push_toast("已恢复默认系统设置", BattleHud.GOLD)
+
+
+func apply_quality_level(level: int, notify: bool = true, persist: bool = true) -> void:
 	var lv := clampi(level, BattleMaterials.QUALITY_LOW, BattleMaterials.QUALITY_HIGH)
 	BattleMaterials.set_quality_level(lv)
+	if persist and meta != null:
+		meta.set_setting("quality_level", lv, true)
 	if arena != null:
 		arena.apply_quality(lv)
 	if knights_root != null:
@@ -117,6 +207,8 @@ func apply_quality_level(level: int, notify: bool = true) -> void:
 	var lbl := BattleMaterials.get_quality_label(lv)
 	if hud != null:
 		hud.set_quality_label(lbl)
+		if hud.is_settings_open():
+			hud.refresh_settings(meta.settings, in_lobby, net_sync != null and net_sync.is_active)
 		if notify:
 			hud.push_toast("画质档位已切换为：%s" % lbl, BattleHud.GOLD)
 
@@ -124,11 +216,12 @@ func apply_quality_level(level: int, notify: bool = true) -> void:
 func cycle_quality_level() -> void:
 	var cur := BattleMaterials.get_quality_level()
 	var nxt := (cur + 1) % 3
-	apply_quality_level(nxt, true)
+	apply_quality_level(nxt, true, true)
 
 
 func open_lobby(tab: String = "play") -> void:
 	in_lobby = true
+	_hitstop_remain = 0.0
 	hud.close_modals()
 	if hud.main_lobby != null:
 		hud.main_lobby.bind_context(meta, net_sync, session.player_hero_id, session.mode)
@@ -137,11 +230,17 @@ func open_lobby(tab: String = "play") -> void:
 
 func start_match_from_lobby(mode_id: String, hero_id: String) -> void:
 	in_lobby = false
+	_hitstop_remain = 0.0
 	if hud.main_lobby != null:
 		hud.main_lobby.hide_lobby()
 	vfx.clear_all()
 	session.set_player_hero(hero_id, false)
 	session.set_mode(mode_id)
+	if meta != null:
+		meta.set_setting("last_hero_id", session.player_hero_id, false)
+		if not ModeCatalog.is_pve_mode(session.mode):
+			meta.set_setting("last_mode_id", session.mode, false)
+		meta._maybe_save()
 	_cam_follow_pos = session.player_body.pos
 	_last_player_ult = 0.0
 	_spawn_knight_views()
@@ -155,6 +254,8 @@ func start_match_from_lobby(mode_id: String, hero_id: String) -> void:
 
 func _on_lobby_hero_preview(hero_id: String) -> void:
 	session.set_player_hero(hero_id, true)
+	if meta != null:
+		meta.set_setting("last_hero_id", session.player_hero_id, true)
 	_spawn_knight_views()
 	hud.refresh_hero_ui(session.player_hero_id)
 	if hud.meta_modals != null:
@@ -200,6 +301,8 @@ func _on_lan_close() -> void:
 func _select_hero(hero_id: String) -> void:
 	vfx.clear_all()
 	session.set_player_hero(hero_id, true)
+	if meta != null:
+		meta.set_setting("last_hero_id", session.player_hero_id, true)
 	_spawn_knight_views()
 	hud.refresh_hero_ui(session.player_hero_id)
 	if hud.meta_modals != null:
@@ -214,10 +317,13 @@ func _select_hero(hero_id: String) -> void:
 
 func _select_mode(mode_id: String) -> void:
 	in_lobby = false
+	_hitstop_remain = 0.0
 	if hud.main_lobby != null:
 		hud.main_lobby.hide_lobby()
 	vfx.clear_all()
 	session.set_mode(mode_id)
+	if meta != null and not ModeCatalog.is_pve_mode(session.mode):
+		meta.set_setting("last_mode_id", session.mode, true)
 	_cam_follow_pos = session.player_body.pos
 	_last_player_ult = 0.0
 	_spawn_knight_views()
@@ -246,6 +352,8 @@ func _on_meta_updated(toast_msg: String) -> void:
 
 func _cycle_hero(dir: int) -> void:
 	var next_id := session.cycle_player_hero(dir)
+	if meta != null:
+		meta.set_setting("last_hero_id", next_id, true)
 	vfx.clear_all()
 	_spawn_knight_views()
 	hud.refresh_hero_ui(next_id)
@@ -261,6 +369,7 @@ func _cycle_hero(dir: int) -> void:
 
 func _restart_match() -> void:
 	in_lobby = false
+	_hitstop_remain = 0.0
 	if hud.main_lobby != null:
 		hud.main_lobby.hide_lobby()
 	vfx.clear_all()
@@ -293,11 +402,20 @@ func _toggle_camera() -> void:
 	_camera_mode = (_camera_mode + 1) % 3
 	_angled_camera = _camera_mode != 2
 	_sync_camera_label()
+	if meta != null:
+		meta.set_setting("camera_mode", _camera_mode, true)
+	if hud != null and hud.is_settings_open():
+		hud.refresh_settings(meta.settings, in_lobby, net_sync != null and net_sync.is_active)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if sfx != null:
+			sfx.ensure_bgm_playing()
 		var key_ev: InputEventKey = event
+		if key_ev.keycode == KEY_O or key_ev.keycode == KEY_F2:
+			toggle_settings_modal()
+			return
 		if key_ev.keycode == KEY_C or key_ev.keycode == KEY_TAB:
 			hud.toggle_hero_picker()
 			return
@@ -343,7 +461,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.toggle_help()
 			return
 		if key_ev.is_action_pressed("cancel_action"):
-			if in_lobby:
+			if hud.is_settings_open():
+				hud.close_modals()
+			elif in_lobby:
 				start_match_from_lobby(session.mode, session.player_hero_id)
 			elif hud.is_modal_open():
 				hud.close_modals()
@@ -367,6 +487,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pending_skill_press = 5
 
 	elif event is InputEventMouseButton and event.pressed:
+		if sfx != null:
+			sfx.ensure_bgm_playing()
 		if hud.is_modal_open():
 			return
 		var mb: InputEventMouseButton = event
@@ -403,6 +525,14 @@ func _physics_process(delta: float) -> void:
 			net_sync.poll_and_exchange(session.player_body.id, {}, session)
 		return
 
+	if is_battle_paused():
+		return
+
+	var net_active := net_sync != null and net_sync.is_active
+	if not net_active and _hitstop_remain > 0.0:
+		_hitstop_remain = maxf(0.0, _hitstop_remain - delta)
+		return
+
 	_update_pointer_from_mouse()
 	var aim_vec := Vector2.ZERO
 	var has_aim := false
@@ -417,24 +547,31 @@ func _physics_process(delta: float) -> void:
 			aim_vec = delta_vec.normalized()
 			has_aim = true
 
+	var eff_confirm := _pending_confirm or (_quick_cast_enabled and _pending_skill_press > 0 and session.player_caster != null and not session.player_caster.brake_armed)
 	var sample := {
 		"has_aim": has_aim,
 		"aim": aim_vec,
 		"has_pointer": _pointer_valid,
 		"pointer_pos": _pointer_logic,
 		"skill_press": _pending_skill_press,
-		"confirm_release": _pending_confirm,
+		"confirm_release": eff_confirm,
 		"cancel_aim": _pending_cancel,
 	}
 	_pending_skill_press = 0
 	_pending_confirm = false
 	_pending_cancel = false
 
-	if net_sync != null and net_sync.is_active:
+	if net_active:
 		net_sync.poll_and_exchange(session.player_body.id, sample, session)
 
 	session.step(delta, sample)
 	if session.player_body != null:
+		sfx.tick_hoofbeats(
+			session.player_body.speed(),
+			session.player_body.in_play and session.phase == PinballConstants.PHASE_PLAYING,
+			session.player_body.airborne_height > 0.05,
+			delta
+		)
 		if _last_player_ult >= 99.0 and session.player_body.ult_energy < 15.0:
 			var hi := HeroCatalog.get_hero_info(session.player_hero_id)
 			var sks: Array = hi.get("skills", [])
@@ -463,8 +600,16 @@ func _process(delta: float) -> void:
 
 
 func _add_shake(intensity: float, duration: float) -> void:
+	if not _screen_shake_enabled:
+		return
 	_shake_intensity = maxf(_shake_intensity, intensity)
 	_shake_remain = maxf(_shake_remain, duration)
+
+
+func _trigger_hitstop(duration: float) -> void:
+	if not _hitstop_enabled or (net_sync != null and net_sync.is_active):
+		return
+	_hitstop_remain = maxf(_hitstop_remain, duration)
 
 
 func _update_camera_shake(dt: float) -> void:
@@ -530,6 +675,7 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 				if joust == "win":
 					sfx.play("joust_win", -4.0)
 					_add_shake(0.32, 0.20)
+					_trigger_hitstop(0.042)
 					hud.spawn_float_text(wp, "破势! -%d" % int(round(dmg)), Color(1.0, 0.90, 0.24), true)
 				elif dmg > 0.5:
 					sfx.play("lance_hit", -7.0)
@@ -575,9 +721,11 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 			"ult_cleave":
 				sfx.play("joust_win", -3.0)
 				_add_shake(0.45, 0.26)
+				_trigger_hitstop(0.052)
 			"ult_wall_slam":
 				sfx.play("shove_slam", -3.0)
 				_add_shake(0.42, 0.24)
+				_trigger_hitstop(0.050)
 			"bell_ram":
 				arena.trigger_bell_ram()
 				sfx.play("bell_gong", -3.0, 0.02)
@@ -608,6 +756,7 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 			"pit_ko":
 				sfx.play("knockout", -3.0, 0.04)
 				_add_shake(0.42, 0.26)
+				_trigger_hitstop(0.048)
 				hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.3), "熔坑绝杀!", Color(1.0, 0.42, 0.14), true)
 				hud.push_toast("🔥 %s 跌入烈焰熔坑，地形绝杀！" % ev.get("victim_label", ""), Color(1.0, 0.42, 0.14))
 			"brawl_orb":
@@ -622,6 +771,7 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 			"polo_goal":
 				sfx.play("bell_gong", -2.0, 0.02)
 				_add_shake(0.48, 0.30)
+				_trigger_hitstop(0.052)
 				var gteam: String = ev.get("scoring_team", "red")
 				var gcol := ModeCatalog.team_color(gteam)
 				var og := "（乌龙球）" if ev.get("own_goal", false) else ""
@@ -643,6 +793,7 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 			"bomb_explode":
 				sfx.play("knockout", -2.0, 0.02)
 				_add_shake(0.50, 0.32)
+				_trigger_hitstop(0.052)
 				hud.spawn_float_text(PinballConstants.logic_to_world(ev["pos"], 2.4), "BOOM! 淘汰!", Color(1.0, 0.24, 0.10), true)
 				hud.push_toast("💥 %s 炙弹引爆出局（第 %d 名）！" % [ev.get("victim_label", ""), int(ev.get("rank", 8))], Color(1.0, 0.32, 0.12))
 			"ring_score":
@@ -702,6 +853,7 @@ func _process_session_events(events: Array[Dictionary]) -> void:
 			"boss_enrage":
 				sfx.play("bell_gong", -2.0, 0.02)
 				_add_shake(0.50, 0.34)
+				_trigger_hitstop(0.055)
 				hud.push_toast("🔥 首领【%s】进入狂暴二阶段！护盾+高频范围轰击！" % ev.get("boss_name", "首领"), Color(1.0, 0.30, 0.14))
 			"boss_strike":
 				sfx.play("shove_slam", -3.0, 0.04)

@@ -59,14 +59,15 @@
 - [x] **移动端触控适配**：左下角虚拟触控瞄准摇杆（`T` 键 / 工具栏一键开启），直接接入 `BattleController` 瞄准输入
 - [x] **局域网联机大厅 + 帧同步（`NetSync` + `MainLobby` 联机页）**：内置创建/加入 `ENetMultiplayerPeer` 局域网房间界面、24 字节紧凑二进制输入帧实时收发与 FNV-1a 全场确定性状态校验码
 
-### ✅ Phase 4 — WebGL2 部署、性能调优与工程模块化（P0 / P1 / P2）
+### ✅ Phase 4 — WebGL2 部署、性能调优、架构模块化与视听打磨（P0 / P1 / P2 / P3）
 - [x] **P0（Web 发布与兼容性）**：`NetSync` 增加 `WebSocketMultiplayerPeer` 与 Web 端 ENet 守卫、`index.pck` 压缩 70%（`12.01 MB → 3.60 MB`）、定制 `web/index_shell.html`、三档画质预设（`Q`）、`game_font.tres`（思源黑体 + Symbola 零缺字）与全屏自适应修复
 - [x] **P1（渲染性能与稳定性）**：`BattleMaterials` GPU 共享静态材质缓存（首局命中率 65%+，复局 ~94%）、小部件选择性跳过描边、`F3` 性能监控浮层，彻底清除无头测试 0 报错 / 0 ObjectDB 泄漏
 - [x] **P2（架构解耦与工程治理）**：本地校验升级至 **Godot 4.8.stable** 与 CI 对齐；`hook_caster.gd` 归位 `scripts/core/heroes/`；精简程序化兜底构造器（`1,130 → 246` 行）；`MatchSession` 拆出 `MatchRosterFactory` + `MatchWinRules`、`BattleHud` 拆出 `BattleHudModals`；`tests/run_tests.gd` 模块化为 `tests/suites/` 5 域套件并加入 **5 模式跨英雄确定性锁步回放矩阵** 与 `scripts/core/` 零未播种全局 RNG 审计
+- [x] **P3（视听打磨、偏好持久化与 CI 门禁）**：`SoundSynth` 新增零包体增量程序化中世纪多利亚战乐循环 BGM、奔袭动态马蹄声、UI 轻敲音效与独立音量控制；`MetaProgression` v3 持久化全部玩家偏好（画质/镜头/音频/震动/顿帧/智能施法/上次英雄与玩法，完全兼容 v2 旧档）；新增 `O`/`F2` 系统设置与单人自动暂停弹窗、**技能智能施法（一键直放）**与单人高燃微顿帧（联机锁步自动旁路）；`web/index_shell.html` 增加全屏切换按钮、轮播提示与 PWA 移动元信息；重编 `noto_sans_sc_game.otf` 保持 0 缺字并内置 `game_font.tres` 自动化字形单测；双 GitHub Actions 升级至 Node24 原生 Actions（`checkout@v7`/`cache@v6`/`configure-pages@v6`/`upload-pages-artifact@v5`/`deploy-pages@v5`）并强化零 `ERROR:` / 零泄漏 CI 门禁
 
 ---
 
 ## 3. 自动化验证状态
 
 - **测试套件**：`tests/run_tests.gd` + `tests/suites/*.gd`（Godot 4.8.stable Headless）
-- **当前结果**：**`Passed: 294 | Failed: 0`**（0 报错 / 0 泄漏，覆盖核心物理与底盘、全 10 英雄技能、Blender GLB 骨架与共享材质缓存、精简兜底构造器、全 12 玩法、11 关 PvE 专属机制与剧情评级、7 标签主大厅与 `BattleHudModals`、局外养成存档、ENet/WebSocket 联机、5 模式确定性锁步回放矩阵、核心零全局 RNG 静态检查及 `main.tscn` 全场景集成切换）
+- **当前结果**：**`Passed: 307 | Failed: 0`**（0 报错 / 0 泄漏 / 0 缺字，覆盖核心物理与底盘、全 10 英雄技能、Blender GLB 骨架与共享材质缓存、精简兜底构造器、Web 字库字形完整性、全 12 玩法、11 关 PvE 专属机制与剧情评级、7 标签主大厅与 `BattleHudModals` 设置暂停弹窗、程序化 BGM/马蹄音效、智能施法与微顿帧联机旁路、局外养成 v3 偏好存档、ENet/WebSocket 联机、5 模式确定性锁步回放矩阵、核心零全局 RNG 静态检查及 `main.tscn` 全场景集成切换）

@@ -82,15 +82,33 @@ func _process(_delta: float) -> bool:
 		)
 		_boot_ctrl.start_match_from_lobby(ModeCatalog.MODE_EIGHT_KILL, "hook")
 		_assert(not _boot_ctrl.in_lobby and not _boot_ctrl.hud.main_lobby.visible, "start_match_from_lobby transitions smoothly into battle")
-		# Verify extracted BattleHudModals toggles cleanly (Hero Picker, Mode Picker, Help)
+		# Verify SoundSynth procedural BGM loop & hoofbeat SFX bank
+		var bgm := _boot_ctrl.sfx.get_bgm_stream()
+		_assert(bgm != null and bgm.loop_mode == AudioStreamWAV.LOOP_FORWARD and bgm.data.size() > 80000, "SoundSynth synthesizes seamless looping medieval tournament BGM")
+		_assert(_boot_ctrl.sfx._streams.has("hoof_step") and _boot_ctrl.sfx._streams.has("ui_click"), "SoundSynth includes hoof_step and ui_click SFX streams")
+		# Verify extracted BattleHudModals toggles cleanly (Hero Picker, Mode Picker, Help, Settings/Pause)
 		_boot_ctrl.hud.toggle_hero_picker()
 		_assert(_boot_ctrl.hud.is_modal_open(), "BattleHudModals opens Hero Roster picker cleanly")
 		_boot_ctrl.hud.toggle_mode_picker()
 		_assert(_boot_ctrl.hud.is_modal_open(), "BattleHudModals switches to Mode Hall picker cleanly")
 		_boot_ctrl.hud.toggle_help()
 		_assert(_boot_ctrl.hud.is_modal_open(), "BattleHudModals opens Help sheet cleanly")
+		_assert(_boot_ctrl.toggle_settings_modal() and _boot_ctrl.is_battle_paused(), "Settings modal opens and pauses solo battle")
+		_boot_ctrl.apply_setting("quick_cast", true, false)
+		_boot_ctrl.apply_setting("bgm_enabled", false, false)
+		_assert(_boot_ctrl._quick_cast_enabled and not _boot_ctrl.sfx.bgm_enabled, "Settings modal updates Quick-Cast and BGM state live")
+		_boot_ctrl._on_settings_reset()
+		_assert(not _boot_ctrl._quick_cast_enabled and _boot_ctrl.sfx.bgm_enabled, "Reset settings restores default Quick-Cast and BGM state")
 		_boot_ctrl.hud.close_modals()
-		_assert(not _boot_ctrl.hud.is_modal_open(), "BattleHudModals closes all in-battle modals cleanly")
+		_assert(not _boot_ctrl.hud.is_modal_open() and not _boot_ctrl.is_battle_paused(), "BattleHudModals closes all in-battle modals and resumes battle cleanly")
+		# Verify Hitstop triggers in solo play and is bypassed when NetSync lockstep is active
+		_boot_ctrl._trigger_hitstop(0.045)
+		_assert(_boot_ctrl._hitstop_remain >= 0.04, "Micro-hitstop activates in solo play")
+		_boot_ctrl._hitstop_remain = 0.0
+		_boot_ctrl.net_sync.is_active = true
+		_boot_ctrl._trigger_hitstop(0.045)
+		_assert(_boot_ctrl._hitstop_remain == 0.0, "Micro-hitstop is cleanly bypassed during active NetSync lockstep")
+		_boot_ctrl.net_sync.is_active = false
 
 		_boot_ctrl.hud.show_pve_dialogue("校场总教官", "hook", "测试对白", "intro")
 		_boot_ctrl.hud.show_ult_cutin("hook", "无畏冲锋")
@@ -99,6 +117,15 @@ func _process(_delta: float) -> bool:
 		_boot_ctrl.session.skip_countdown()
 	elif _boot_frames == 6 and _boot_ctrl != null:
 		_assert(_boot_ctrl.session.phase == PinballConstants.PHASE_PLAYING, "Live scene enters playing phase")
+		# Verify Quick-Cast fires a skill immediately on single skill_press without second click
+		_boot_ctrl.session.opening_charge_remain = 0.0
+		_boot_ctrl.apply_setting("quick_cast", true, false)
+		_boot_ctrl._pointer_valid = true
+		_boot_ctrl._pointer_logic = _boot_ctrl.session.player_body.pos + Vector2(5.0, 0.0)
+		_boot_ctrl._pending_skill_press = 1
+		_boot_ctrl._physics_process(1.0 / 60.0)
+		_assert(_boot_ctrl.session.player_caster.cds[0] > 0.1 or _boot_ctrl.session.player_caster.is_hard_busy(), "Quick-Cast releases Skill 1 immediately on single press")
+		_boot_ctrl.apply_setting("quick_cast", false, false)
 		_boot_ctrl._select_hero("prism")
 		_boot_ctrl.session.skip_countdown()
 		_assert(_boot_ctrl.session.player_hero_id == "prism", "Live scene switches player hero to Prism")
