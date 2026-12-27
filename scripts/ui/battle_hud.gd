@@ -152,12 +152,12 @@ func _make_box_style(bg: Color, border: Color = WOOD_BORDER, border_w: int = 2, 
 
 func _build_ui() -> void:
 	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
 	_float_layer = Control.new()
-	_float_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_float_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_float_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_float_layer)
 
@@ -290,13 +290,14 @@ func _build_top_bar(root: Control) -> void:
 	_boss_hp_bar.add_theme_stylebox_override("fill", _make_box_style(Color(0.88, 0.18, 0.24), Color.TRANSPARENT, 0, 3))
 	bvb.add_child(_boss_hp_bar)
 
-	# Top-Right Utility Toolbar (2 compact rows for clean layout)
+	# Top-Right Utility Toolbar (2 compact rows, grows leftward so it never clips off right edge)
 	var tool_wrap := VBoxContainer.new()
 	tool_wrap.anchor_left = 1.0
 	tool_wrap.anchor_right = 1.0
 	tool_wrap.anchor_top = 0.0
-	tool_wrap.offset_left = -560
-	tool_wrap.offset_right = -14
+	tool_wrap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tool_wrap.offset_left = -640
+	tool_wrap.offset_right = -12
 	tool_wrap.offset_top = 10
 	tool_wrap.offset_bottom = 86
 	tool_wrap.add_theme_constant_override("separation", 4)
@@ -407,7 +408,7 @@ func _build_hero_card(root: Control) -> void:
 	hb.add_child(avatar_btn)
 
 	_avatar_rect = TextureRect.new()
-	_avatar_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_avatar_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_avatar_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_avatar_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_avatar_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -537,7 +538,7 @@ func _build_skill_bar(root: Control) -> void:
 		holder.add_child(btn)
 
 		var icon := TextureRect.new()
-		icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+		icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		icon.offset_left = 4
 		icon.offset_top = 4
 		icon.offset_right = -4
@@ -548,14 +549,14 @@ func _build_skill_bar(root: Control) -> void:
 		btn.add_child(icon)
 
 		var cd_overlay := ColorRect.new()
-		cd_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cd_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		cd_overlay.color = Color(0.06, 0.05, 0.04, 0.68)
 		cd_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cd_overlay.visible = false
 		btn.add_child(cd_overlay)
 
 		var cd_lbl := Label.new()
-		cd_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cd_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		cd_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cd_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		cd_lbl.add_theme_font_size_override("font_size", 20)
@@ -614,7 +615,7 @@ func refresh_hero_ui(hero_id: String) -> void:
 
 func _build_hero_picker_modal(root: Control) -> void:
 	_hero_overlay = ColorRect.new()
-	_hero_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hero_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hero_overlay.color = Color(0.05, 0.04, 0.03, 0.72)
 	_hero_overlay.visible = false
 	root.add_child(_hero_overlay)
@@ -675,7 +676,7 @@ func _build_hero_picker_modal(root: Control) -> void:
 		_hero_card_styles[hid] = st
 
 		var chb := HBoxContainer.new()
-		chb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		chb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		chb.offset_left = 8
 		chb.offset_top = 6
 		chb.offset_right = -8
@@ -868,7 +869,7 @@ func _build_center_overlays(root: Control) -> void:
 
 func _build_mode_picker_modal(root: Control) -> void:
 	_mode_overlay = ColorRect.new()
-	_mode_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mode_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_mode_overlay.color = Color(0.05, 0.04, 0.03, 0.72)
 	_mode_overlay.visible = false
 	root.add_child(_mode_overlay)
@@ -924,7 +925,7 @@ func _build_mode_picker_modal(root: Control) -> void:
 		_mode_card_styles[mid] = st
 
 		var cvb := VBoxContainer.new()
-		cvb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cvb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		cvb.offset_left = 10
 		cvb.offset_top = 6
 		cvb.offset_right = -10
@@ -990,7 +991,7 @@ func _highlight_mode_cards(active_mode: String) -> void:
 
 func _build_help_modal(root: Control) -> void:
 	_help_overlay = ColorRect.new()
-	_help_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_help_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_help_overlay.color = Color(0.05, 0.04, 0.03, 0.62)
 	_help_overlay.visible = false
 	root.add_child(_help_overlay)
@@ -1047,7 +1048,7 @@ func _build_help_modal(root: Control) -> void:
 
 func _build_result_modal(root: Control) -> void:
 	_result_overlay = ColorRect.new()
-	_result_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_result_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_result_overlay.color = Color(0.05, 0.04, 0.03, 0.68)
 	_result_overlay.visible = false
 	root.add_child(_result_overlay)

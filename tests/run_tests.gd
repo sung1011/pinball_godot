@@ -78,6 +78,7 @@ func _process(_delta: float) -> bool:
 		)
 		_assert(_boot_ctrl.arena.loaded_prop_glbs >= 10, "Arena3D loads sculpted Blender prop GLBs (%d instances)" % _boot_ctrl.arena.loaded_prop_glbs)
 		_assert(_boot_ctrl.in_lobby and _boot_ctrl.hud.main_lobby.visible, "BattleController launches directly into MainLobby")
+		_assert(_boot_ctrl.hud.main_lobby.size.x >= 600.0 and _boot_ctrl.hud.main_lobby.size.y >= 400.0, "MainLobby expands to full viewport (%s) without collapsing" % str(_boot_ctrl.hud.main_lobby.size))
 		for tab_id in ["play", "campaign", "knights", "stable", "forge", "road", "lan"]:
 			_boot_ctrl.hud.main_lobby.show_lobby(tab_id)
 			_assert(_boot_ctrl.hud.main_lobby.current_tab == tab_id, "MainLobby renders tab '%s' cleanly" % tab_id)

@@ -210,13 +210,13 @@ func get_status_text() -> String:
 	var st := peer.get_connection_status()
 	var proto := "WebSocket" if transport == "websocket" else "ENet UDP"
 	if is_host:
-		return "🟢 %s 房主运行中 (端口 %d) · 已连入骑士：%d 名 · 校验 0x%08X" % [proto, bound_port, connected_peers.size(), last_checksum]
+		return "● [房主运行中] %s (端口 %d) · 已连入骑士：%d 名 · 校验 0x%08X" % [proto, bound_port, connected_peers.size(), last_checksum]
 	var target := remote_ws_url if transport == "websocket" else ("%s:%d" % [remote_host_ip, bound_port])
 	if st == MultiplayerPeer.CONNECTION_CONNECTED:
-		return "🟢 已连接 %s 房主 %s · 帧 #%d · 校验 0x%08X" % [proto, target, frame_index, last_checksum]
+		return "● [已连接] %s 房主 %s · 帧 #%d · 校验 0x%08X" % [proto, target, frame_index, last_checksum]
 	if st == MultiplayerPeer.CONNECTION_CONNECTING:
-		return "🟡 正在连接 %s 房主 %s ..." % [proto, target]
-	return "🔴 连接已断开"
+		return "● [连接中] 正在连接 %s 房主 %s ..." % [proto, target]
+	return "● [已断开] 连接已断开"
 
 
 func close() -> void:

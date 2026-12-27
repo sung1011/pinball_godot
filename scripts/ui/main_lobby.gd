@@ -39,7 +39,7 @@ var _tex_cache: Dictionary = {}
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_shell()
 
@@ -143,7 +143,7 @@ func _btn(txt: String, accent: bool = false, font_sz: int = 13) -> Button:
 func _build_shell() -> void:
 	# Semi-transparent warm vignette so the live rotating 3D arena shines behind the lobby!
 	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.07, 0.05, 0.03, 0.48)
 	add_child(bg)
 
@@ -323,7 +323,7 @@ func _build_play_tab() -> void:
 		hb.custom_minimum_size = Vector2(72, 62)
 		hb.add_theme_stylebox_override("normal", _box(Color(1.0, 0.93, 0.66) if sel else PARCHMENT, GOLD if sel else WOOD_BORDER, 3 if sel else 1, 8))
 		var iv := VBoxContainer.new()
-		iv.set_anchors_preset(Control.PRESET_FULL_RECT)
+		iv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		iv.alignment = BoxContainer.ALIGNMENT_CENTER
 		iv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(iv)

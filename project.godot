@@ -197,7 +197,7 @@ cancel_action={
 
 [gui]
 
-theme/custom_font="res://assets/fonts/noto_sans_sc_game.otf"
+theme/custom_font="res://assets/fonts/game_font.tres"
 
 [importer_defaults]
 

@@ -1,0 +1,8 @@
+[gd_resource type="FontVariation" load_steps=3 format=3]
+
+[ext_resource type="FontFile" path="res://assets/fonts/noto_sans_sc_game.otf" id="1_cjk"]
+[ext_resource type="FontFile" path="res://assets/fonts/symbols_game.ttf" id="2_sym"]
+
+[resource]
+base_font = ExtResource("1_cjk")
+fallbacks = [ExtResource("2_sym")]

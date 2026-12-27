@@ -32,11 +32,11 @@ static func get_quality_label(level: int = -1) -> String:
 	var lv := get_quality_level() if level < 0 else level
 	match lv:
 		QUALITY_LOW:
-			return "低(省电)"
+			return "低"
 		QUALITY_MEDIUM:
-			return "中(Web推荐)" if OS.has_feature("web") else "中(流畅)"
+			return "中"
 		_:
-			return "高(全开)"
+			return "高"
 
 
 static func get_ink_outline_mat() -> ShaderMaterial:

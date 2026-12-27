@@ -38,7 +38,7 @@ var _joy_center: Vector2 = Vector2(72.0, 72.0)
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_touch_joystick()
 	_build_pve_modal()
@@ -82,7 +82,7 @@ func _btn(txt: String, accent: bool = false) -> Button:
 
 func _build_pve_modal() -> void:
 	_pve_overlay = ColorRect.new()
-	_pve_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pve_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pve_overlay.color = Color(0.05, 0.04, 0.03, 0.74)
 	_pve_overlay.visible = false
 	add_child(_pve_overlay)
@@ -143,7 +143,7 @@ func _rebuild_pve_cards() -> void:
 		card.add_theme_stylebox_override("pressed", _box(bg.darkened(0.06), WOOD_BORDER, 2, 10))
 
 		var cvb := VBoxContainer.new()
-		cvb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cvb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		cvb.offset_left = 10
 		cvb.offset_top = 6
 		cvb.offset_right = -10
@@ -184,7 +184,7 @@ func _rebuild_pve_cards() -> void:
 
 func _build_meta_modal() -> void:
 	_meta_overlay = ColorRect.new()
-	_meta_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_meta_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_meta_overlay.color = Color(0.05, 0.04, 0.03, 0.74)
 	_meta_overlay.visible = false
 	add_child(_meta_overlay)
