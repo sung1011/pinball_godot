@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+		<title>$GODOT_PROJECT_NAME</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	width: 100%;
+	height: 100%;
+}
+
+html, body {
+	background: radial-gradient(circle at 50% 35%, #2b2116 0%, #14100b 100%);
+	color: #f4e8cd;
+	overflow: hidden;
+	overscroll-behavior: none;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	background: radial-gradient(circle at 50% 38%, rgba(56, 40, 22, 0.96) 0%, rgba(20, 15, 10, 0.99) 100%);
+	z-index: 10;
+	padding: 20px;
+	box-sizing: border-box;
+	transition: opacity 0.25s ease;
+}
+
+#status-card {
+	width: min(460px, 90vw);
+	background: linear-gradient(180deg, #f6edd8 0%, #eadcb9 100%);
+	border: 3px solid #c99728;
+	border-radius: 16px;
+	box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+	padding: 24px 26px;
+	text-align: center;
+	color: #2e1d0f;
+}
+
+#status-title {
+	font-size: 22px;
+	font-weight: 800;
+	letter-spacing: 1px;
+	margin: 0 0 6px;
+	color: #5c2e0a;
+}
+
+#status-sub {
+	font-size: 13px;
+	color: #6b4926;
+	margin: 0 0 18px;
+}
+
+#progress-track {
+	width: 100%;
+	height: 14px;
+	background: #3a2614;
+	border: 2px solid #8a6020;
+	border-radius: 999px;
+	overflow: hidden;
+	box-sizing: border-box;
+}
+
+#progress-fill {
+	width: 6%;
+	height: 100%;
+	background: linear-gradient(90deg, #d89b1e 0%, #ffe066 55%, #f0a820 100%);
+	border-radius: 999px;
+	transition: width 0.14s ease-out;
+}
+
+#status-meta {
+	margin-top: 10px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #5a3818;
+}
+
+#status-tip {
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px dashed rgba(110, 74, 34, 0.35);
+	font-size: 12px;
+	color: #704b24;
+	line-height: 1.5;
+}
+
+#status-notice {
+	display: none;
+	margin-top: 14px;
+	background: #61262c;
+	border: 1px solid #b84a55;
+	border-radius: 10px;
+	color: #ffe8ea;
+	padding: 12px;
+	font-size: 13px;
+	line-height: 1.45;
+	text-align: left;
+}
+
+#portrait-banner {
+	display: none;
+	position: fixed;
+	top: 8px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 20;
+	background: rgba(38, 24, 12, 0.92);
+	color: #f9e4ad;
+	border: 1.5px solid #d4a12a;
+	border-radius: 999px;
+	padding: 6px 14px;
+	font-size: 12px;
+	white-space: nowrap;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+#portrait-banner button {
+	margin-left: 8px;
+	background: #d4a12a;
+	color: #241508;
+	border: none;
+	border-radius: 999px;
+	padding: 2px 8px;
+	font-size: 11px;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+	#portrait-banner.visible {
+		display: inline-flex;
+		align-items: center;
+	}
+}
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">
+			当前浏览器不支持 HTML5 Canvas / WebGL2。
+		</canvas>
+
+		<noscript>
+			请启用 JavaScript 以运行《骑士冲杀 2.5D/3D》。
+		</noscript>
+
+		<div id="portrait-banner" class="visible">
+			<span>📱 建议横屏游玩，获得完整战场视野</span>
+			<button type="button" onclick="document.getElementById('portrait-banner').classList.remove('visible')">知道了</button>
+		</div>
+
+		<div id="status">
+			<div id="status-card">
+				<h1 id="status-title">⚔ 骑士冲杀 · 皇家锦标赛</h1>
+				<p id="status-sub">Godot 4.8 WebGL2 · 全 10 英雄 × 12 玩法 × 11 关战役</p>
+				<div id="progress-track">
+					<div id="progress-fill"></div>
+				</div>
+				<div id="status-meta">正在初始化引擎与 3D 战场资源...</div>
+				<div id="status-tip">💡 提示：移动鼠标/左下触控摇杆引导冲锋 · 按 1-5 释放技能 · 按 Q 可随时切换画质档位</div>
+				<div id="status-notice"></div>
+			</div>
+		</div>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const canvas = document.getElementById('canvas');
+	const statusOverlay = document.getElementById('status');
+	const progressFill = document.getElementById('progress-fill');
+	const statusMeta = document.getElementById('status-meta');
+	const statusNotice = document.getElementById('status-notice');
+
+	// Prevent browser context menu on canvas so right-click cleanly cancels aimed skills.
+	canvas.addEventListener('contextmenu', function (e) {
+		e.preventDefault();
+	});
+
+	let initializing = true;
+
+	function hideOverlay() {
+		if (!initializing) return;
+		initializing = false;
+		statusOverlay.style.opacity = '0';
+		setTimeout(function () {
+			if (statusOverlay.parentNode) {
+				statusOverlay.parentNode.removeChild(statusOverlay);
+			}
+		}, 260);
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		const msg = (err instanceof Error) ? err.message : (typeof err === 'string' ? err : '发生未知错误，请刷新重试。');
+		statusNotice.textContent = msg;
+		statusNotice.style.display = 'block';
+		statusMeta.textContent = '加载遇到问题';
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		displayFailureNotice('当前浏览器缺少运行所需特性：\n' + missing.join(', '));
+		return;
+	}
+
+	engine.startGame({
+		'onProgress': function (current, total) {
+			if (current > 0 && total > 0) {
+				const pct = Math.min(100, Math.round((current / total) * 100));
+				progressFill.style.width = Math.max(6, pct) + '%';
+				const curMb = (current / 1048576).toFixed(1);
+				const totMb = (total / 1048576).toFixed(1);
+				statusMeta.textContent = '正在加载资源：' + pct + '%（' + curMb + ' / ' + totMb + ' MB）';
+			} else {
+				statusMeta.textContent = '正在编译 WebGL2 着色器与启动场景...';
+			}
+		},
+	}).then(hideOverlay, displayFailureNotice);
+}());
+		</script>
+	</body>
+</html>

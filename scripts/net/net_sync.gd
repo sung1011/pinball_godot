@@ -3,22 +3,30 @@ extends RefCounted
 
 ## Deterministic Multiplayer & Lockstep / Rollback Synchronization Foundation:
 ## Built directly on top of Pinball Godot's pure deterministic scripts/core/ simulation layer.
-## - Packs/unpacks compact binary player input frames for low-bandwidth UDP/ENet transfer
+## - Packs/unpacks compact binary player input frames (24 bytes) for low-bandwidth transfer
 ## - Computes deterministic FNV-1a state checksums across all KnightBody states & scores
-## - Provides ready-to-use ENetMultiplayerPeer LAN host / join helpers for 2v2 online play
+## - Supports ENetMultiplayerPeer (Desktop LAN UDP) and WebSocketMultiplayerPeer (Web / cross-platform)
 
 const DEFAULT_PORT: int = 24680
+const DEFAULT_WS_PORT: int = 24681
 const MAX_PEERS: int = 8
 
-var peer: ENetMultiplayerPeer = null
+var peer: MultiplayerPeer = null
+var transport: String = "enet" # "enet" | "websocket"
 var is_host: bool = false
 var is_active: bool = false
 var bound_port: int = DEFAULT_PORT
 var remote_host_ip: String = "127.0.0.1"
+var remote_ws_url: String = "wss://localhost:24681"
+var force_web_mode: bool = false
 var frame_index: int = 0
 var last_checksum: int = 0
 var remote_inputs: Dictionary = {} # frame -> Dictionary(unit_id -> sample)
 var connected_peers: Array[int] = []
+
+
+func is_web_mode() -> bool:
+	return force_web_mode or OS.has_feature("web")
 
 
 static func compute_state_checksum(session: MatchSession) -> int:
@@ -97,44 +105,79 @@ static func unpack_input(data: PackedByteArray) -> Dictionary:
 	}
 
 
+func _bind_peer_signals(p: MultiplayerPeer) -> void:
+	p.peer_connected.connect(func(pid: int) -> void:
+		if not connected_peers.has(pid):
+			connected_peers.append(pid)
+	)
+	p.peer_disconnected.connect(func(pid: int) -> void:
+		connected_peers.erase(pid)
+	)
+
+
 func host_lan_server(port: int = DEFAULT_PORT) -> Error:
 	close()
-	peer = ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, MAX_PEERS)
+	if is_web_mode():
+		return ERR_UNAVAILABLE
+	var enet := ENetMultiplayerPeer.new()
+	var err := enet.create_server(port, MAX_PEERS)
 	if err == OK:
+		peer = enet
+		transport = "enet"
 		is_host = true
 		is_active = true
 		bound_port = port
-		peer.peer_connected.connect(func(pid: int) -> void:
-			if not connected_peers.has(pid):
-				connected_peers.append(pid)
-		)
-		peer.peer_disconnected.connect(func(pid: int) -> void:
-			connected_peers.erase(pid)
-		)
-	else:
-		peer = null
+		_bind_peer_signals(peer)
 	return err
 
 
 func join_lan_server(address: String, port: int = DEFAULT_PORT) -> Error:
 	close()
-	peer = ENetMultiplayerPeer.new()
-	var err := peer.create_client(address, port)
+	if is_web_mode():
+		return ERR_UNAVAILABLE
+	var enet := ENetMultiplayerPeer.new()
+	var err := enet.create_client(address, port)
 	if err == OK:
+		peer = enet
+		transport = "enet"
 		is_host = false
 		is_active = true
 		remote_host_ip = address
 		bound_port = port
-		peer.peer_connected.connect(func(pid: int) -> void:
-			if not connected_peers.has(pid):
-				connected_peers.append(pid)
-		)
-		peer.peer_disconnected.connect(func(pid: int) -> void:
-			connected_peers.erase(pid)
-		)
-	else:
-		peer = null
+		_bind_peer_signals(peer)
+	return err
+
+
+func host_ws_server(port: int = DEFAULT_WS_PORT) -> Error:
+	close()
+	if is_web_mode():
+		return ERR_UNAVAILABLE
+	var ws := WebSocketMultiplayerPeer.new()
+	var err := ws.create_server(port)
+	if err == OK:
+		peer = ws
+		transport = "websocket"
+		is_host = true
+		is_active = true
+		bound_port = port
+		_bind_peer_signals(peer)
+	return err
+
+
+func join_ws_server(url: String) -> Error:
+	close()
+	var clean := url.strip_edges()
+	if not (clean.begins_with("ws://") or clean.begins_with("wss://")):
+		return ERR_INVALID_PARAMETER
+	var ws := WebSocketMultiplayerPeer.new()
+	var err := ws.create_client(clean)
+	if err == OK:
+		peer = ws
+		transport = "websocket"
+		is_host = false
+		is_active = true
+		remote_ws_url = clean
+		_bind_peer_signals(peer)
 	return err
 
 
@@ -161,14 +204,18 @@ func poll_and_exchange(unit_id: int, local_sample: Dictionary, session: MatchSes
 
 func get_status_text() -> String:
 	if not is_active or peer == null:
-		return "离线单机模式 · 随时可创建或加入局域网房间"
+		if is_web_mode():
+			return "🌐 浏览器单机模式 · 支持接入 WebSocket (wss://) 联机房；UDP 局域网建房请使用桌面版"
+		return "离线单机模式 · 随时可创建或加入局域网 / WebSocket 房间"
 	var st := peer.get_connection_status()
+	var proto := "WebSocket" if transport == "websocket" else "ENet UDP"
 	if is_host:
-		return "🟢 房主运行中 (端口 %d) · 已连入骑士：%d 名 · 校验 0x%08X" % [bound_port, connected_peers.size(), last_checksum]
+		return "🟢 %s 房主运行中 (端口 %d) · 已连入骑士：%d 名 · 校验 0x%08X" % [proto, bound_port, connected_peers.size(), last_checksum]
+	var target := remote_ws_url if transport == "websocket" else ("%s:%d" % [remote_host_ip, bound_port])
 	if st == MultiplayerPeer.CONNECTION_CONNECTED:
-		return "🟢 已连接房主 %s:%d · 帧 #%d · 校验 0x%08X" % [remote_host_ip, bound_port, frame_index, last_checksum]
+		return "🟢 已连接 %s 房主 %s · 帧 #%d · 校验 0x%08X" % [proto, target, frame_index, last_checksum]
 	if st == MultiplayerPeer.CONNECTION_CONNECTING:
-		return "🟡 正在连接房主 %s:%d ..." % [remote_host_ip, bound_port]
+		return "🟡 正在连接 %s 房主 %s ..." % [proto, target]
 	return "🔴 连接已断开"
 
 

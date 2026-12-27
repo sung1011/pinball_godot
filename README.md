@@ -73,11 +73,12 @@ blender -b -P tools/blender/build_arena_props_glb.py
 | **鼠标右键 / `Esc`** | 取消技能瞄准 / 关闭弹窗 / 跳过倒计时 |
 | **`R`** | 立即重开本局 |
 | **`V`** | 循环切换「2.5D 全景 / 2.5D 跟随 / 经典俯视」三档镜头 |
+| **`Q` / 顶栏画质按钮** | 循环切换「低(省电) / 中(Web推荐) / 高(全开)」三档画质（实时开关阴影、描边、法线与泛光） |
 | **`H` / `F1` / 右上 `?`** | 打开或关闭玩法与操作说明 |
 
 ## 运行自动化无头测试
 
-使用 Godot 4.8 命令行可无界面校验全部物理、拼枪公式、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 微表面法线/卡通描边、场地道具 GLB、全 12 玩法、11 关 PvE 专属机制与剧情对白、7 标签主大厅、局外养成存档、ENet 局域网主机与帧同步确定性校验（**270 项断言**）：
+使用 Godot 4.8 命令行可无界面校验全部物理、拼枪公式、战马步态、全 10 英雄 Blender GLB 骨架与 `BattleMaterials` 微表面法线/卡通描边、三档画质实时切换、场地道具 GLB、全 12 玩法、11 关 PvE 专属机制与剧情对白、7 标签主大厅（含 Web 端 WebSocket 联机守卫）、局外养成存档、ENet/WebSocket 联机主机与帧同步确定性校验（**277 项断言**）：
 
 ```bash
 godot --headless --path . --import
@@ -89,9 +90,12 @@ godot --headless --path . -s tests/run_tests.gd
 ```text
 pinball_godot/
 ├── project.godot
+├── export_presets.cfg        # Godot 4.8 单线程 WebGL2 导出预设
+├── web/index_shell.html      # 定制中世纪风格 HTML5 加载页与移动端触控/横屏适配
 ├── assets/
+│   ├── fonts/                # 精简内嵌思源黑体字集（WebGL 中文渲染）
 │   ├── models/
-│   │   ├── heroes/           # Blender 4.0 雕刻导出的全 10 位英雄关节 .glb 模型
+│   │   ├── heroes/           # Blender 4.0 雕刻导出的全 10 位英雄关节 .glb 模型（按材质合批）
 │   │   └── props/            # Blender 4.0 雕刻导出的 6 类中世纪战场机关 .glb 模型
 │   └── textures/             # 迁移自 idea9_pinball 的英雄头像、立绘与技能图标
 ├── tools/blender/            # Blender 4.0 可复现 Python bmesh 建模与 GLB 导出脚本
@@ -105,11 +109,11 @@ pinball_godot/
 │   │   ├── heroes/           # 10 位英雄技能控制器与目录
 │   │   ├── modes/            # 12 大 PvP/娱乐玩法 + 11 关 PvE 战役（专属机制/对白/评级）
 │   │   └── meta/             # 局外养成与 user://save.json 持久化管理
-│   ├── net/                  # NetSync 二进制输入帧、确定性校验码与 ENet LAN 联机
+│   ├── net/                  # NetSync 二进制输入帧、确定性校验码、ENet LAN 与 WebSocket 联机
 │   ├── audio/                # 程序化战斗音效合成器
-│   ├── view/                 # 3D 场景、Blender GLB 绑定、BattleMaterials PBR 卡通描边材质引擎
+│   ├── view/                 # 3D 场景、Blender GLB 绑定、BattleMaterials 三档画质 PBR 卡通描边引擎
 │   └── ui/                   # 7 标签主大厅（MainLobby）、羊皮纸 HUD、对白/必杀特写与触控摇杆
-└── tests/run_tests.gd        # 自动化无头测试套件（270 项断言）
+└── tests/run_tests.gd        # 自动化无头测试套件（277 项断言）
 ```
 
 完整里程碑记录请查看 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)。

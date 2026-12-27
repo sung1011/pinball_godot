@@ -35,6 +35,9 @@ var _rally_root: Node3D
 var _pinball_root: Node3D
 var _pinball_bumper_nodes: Array[Node3D] = []
 var _pinball_shrine_mat: StandardMaterial3D
+var _env: Environment
+var _sun: DirectionalLight3D
+var _grass_mmi: MultiMeshInstance3D
 var loaded_prop_glbs: int = 0
 
 var _stall_open_t: float = 0.0
@@ -55,6 +58,27 @@ func _ready() -> void:
 	_build_rally_props()
 	_build_pinball_props()
 	_build_potion_nodes()
+	apply_quality(BattleMaterials.get_quality_level())
+
+
+func apply_quality(level: int) -> void:
+	var lv := clampi(level, BattleMaterials.QUALITY_LOW, BattleMaterials.QUALITY_HIGH)
+	if _env != null:
+		_env.glow_enabled = (lv >= BattleMaterials.QUALITY_HIGH)
+	if _sun != null:
+		_sun.shadow_enabled = (lv >= BattleMaterials.QUALITY_MEDIUM)
+	if _grass_mmi != null and _grass_mmi.multimesh != null:
+		var target_cnt := 160 if lv >= BattleMaterials.QUALITY_HIGH else (96 if lv == BattleMaterials.QUALITY_MEDIUM else 40)
+		_grass_mmi.multimesh.visible_instance_count = mini(target_cnt, _grass_mmi.multimesh.instance_count)
+	var vp := get_viewport()
+	if vp != null:
+		if lv == BattleMaterials.QUALITY_LOW:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+		elif lv == BattleMaterials.QUALITY_MEDIUM:
+			vp.msaa_3d = Viewport.MSAA_DISABLED if DisplayServer.is_touchscreen_available() else Viewport.MSAA_2X
+		else:
+			vp.msaa_3d = Viewport.MSAA_2X
+	BattleMaterials.apply_quality_to_subtree(self, lv)
 
 
 func _instantiate_prop_glb(prop_name: String, with_outline: bool = true) -> Dictionary:
@@ -94,19 +118,21 @@ func _build_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.72
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
+	env.glow_enabled = BattleMaterials.get_quality_level() >= BattleMaterials.QUALITY_HIGH
 	env.glow_intensity = 0.35
 	env.glow_bloom = 0.15
+	_env = env
 	world_env.environment = env
 	add_child(world_env)
 
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color(1.0, 0.96, 0.88)
 	sun.light_energy = 1.45
-	sun.shadow_enabled = true
+	sun.shadow_enabled = BattleMaterials.get_quality_level() >= BattleMaterials.QUALITY_MEDIUM
 	sun.shadow_bias = 0.04
 	sun.directional_shadow_max_distance = 90.0
 	sun.rotation_degrees = Vector3(-54.0, -28.0, 0.0)
+	_sun = sun
 	add_child(sun)
 
 	var fill := DirectionalLight3D.new()
@@ -209,6 +235,7 @@ func _build_grass_multimesh() -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = _make_mat(Color(0.26, 0.56, 0.24), 0.88)
+	_grass_mmi = mmi
 	var w := PinballConstants.MAP_WIDTH
 	var h := PinballConstants.MAP_HEIGHT
 	for i in range(tuft_count):

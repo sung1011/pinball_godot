@@ -81,6 +81,27 @@ func _process(_delta: float) -> bool:
 		for tab_id in ["play", "campaign", "knights", "stable", "forge", "road", "lan"]:
 			_boot_ctrl.hud.main_lobby.show_lobby(tab_id)
 			_assert(_boot_ctrl.hud.main_lobby.current_tab == tab_id, "MainLobby renders tab '%s' cleanly" % tab_id)
+		# Verify Web-mode LAN tab renders WebSocket client view cleanly without ENet crash
+		_boot_ctrl.net_sync.force_web_mode = true
+		_boot_ctrl.hud.main_lobby.show_lobby("lan")
+		_assert(_boot_ctrl.hud.main_lobby._tab_buttons["lan"].text.contains("Web"), "MainLobby switches LAN tab to WebSocket online mode on Web runtime")
+		_boot_ctrl.net_sync.force_web_mode = false
+		_boot_ctrl.hud.main_lobby.show_lobby("play")
+		# Verify live WebGL2/Desktop Graphics Quality presets toggle shadows, glow, grass, and outlines
+		_boot_ctrl.apply_quality_level(BattleMaterials.QUALITY_LOW, false)
+		_assert(
+			not _boot_ctrl.arena._sun.shadow_enabled
+			and not _boot_ctrl.arena._env.glow_enabled
+			and _boot_ctrl.arena._grass_mmi.multimesh.visible_instance_count == 40,
+			"LOW quality preset disables shadows/glow and reduces grass tufts to 40"
+		)
+		_boot_ctrl.apply_quality_level(BattleMaterials.QUALITY_HIGH, false)
+		_assert(
+			_boot_ctrl.arena._sun.shadow_enabled
+			and _boot_ctrl.arena._env.glow_enabled
+			and _boot_ctrl.arena._grass_mmi.multimesh.visible_instance_count == 160,
+			"HIGH quality preset restores shadows, glow, and full 160 grass tufts"
+		)
 		_boot_ctrl.start_match_from_lobby(ModeCatalog.MODE_EIGHT_KILL, "hook")
 		_assert(not _boot_ctrl.in_lobby and not _boot_ctrl.hud.main_lobby.visible, "start_match_from_lobby transitions smoothly into battle")
 		_boot_ctrl.hud.show_pve_dialogue("校场总教官", "hook", "测试对白", "intro")
@@ -1110,12 +1131,12 @@ func _test_all_10_hero_3d_rigs() -> void:
 			"Hero '%s' GLB applies BattleMaterials micro-detail normal map, toon shading, ink outline, and dynamic barding/weapon hooks" % hid
 		)
 		_assert(
-			mesh_cnt >= 35
+			mesh_cnt >= 20
 			and rig._leg_fl != null
 			and rig._neck_pivot != null
 			and rig._tail_pivot != null
 			and rig._lance_pivot != null,
-			"Hero 3D rig '%s' builds detailed articulated mount+rider+weapon (%d meshes)" % [hid, mesh_cnt]
+			"Hero 3D rig '%s' builds detailed articulated mount+rider+weapon (%d batched meshes)" % [hid, mesh_cnt]
 		)
 		if hid == "chain" or hid == "gale":
 			_assert(rig._wing_l != null and rig._wing_r != null and absf(rig._wing_l.rotation.x) > 0.01, "Winged hero '%s' animates articulated wings" % hid)
@@ -1151,12 +1172,22 @@ func _test_all_10_hero_3d_rigs() -> void:
 		ch3.step(1.0 / 60.0, {"has_aim": false, "aim": Vector2.RIGHT, "skill_press": 0, "confirm_release": false, "cancel_aim": false})
 	_assert(ch3_boss.hp > hp_pre + 5.0, "PvE Ch3 heal_font regenerates Boss HP while fonts stand")
 
-	# Verify NetSync LAN host creation & cleanup
+	# Verify NetSync Desktop ENet LAN host, WebSocket host/validation, and Web-runtime ENet guard
 	var ns := NetSync.new()
 	var err := ns.host_lan_server(24689)
 	_assert(err == OK and ns.is_active and ns.is_host and ns.get_status_text().contains("24689"), "NetSync LAN host starts cleanly on port 24689")
 	ns.close()
 	_assert(not ns.is_active, "NetSync LAN host closes cleanly")
+
+	var ws_err := ns.host_ws_server(24691)
+	_assert(ws_err == OK and ns.is_active and ns.transport == "websocket", "NetSync WebSocket host starts cleanly on port 24691")
+	ns.close()
+
+	ns.force_web_mode = true
+	_assert(ns.host_lan_server(24689) == ERR_UNAVAILABLE and ns.join_lan_server("127.0.0.1", 24689) == ERR_UNAVAILABLE, "NetSync cleanly blocks ENet UDP calls on Web runtime")
+	_assert(ns.join_ws_server("http://invalid") == ERR_INVALID_PARAMETER, "NetSync validates WebSocket URL scheme (ws:// or wss://)")
+	_assert(ns.get_status_text().contains("WebSocket"), "NetSync Web status text guides players to WebSocket / desktop")
+	ns.close()
 
 
 

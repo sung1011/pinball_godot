@@ -19,6 +19,7 @@ signal restart_requested()
 signal mute_toggled()
 signal skip_countdown_requested()
 signal lobby_requested()
+signal quality_cycle_requested()
 
 const PARCHMENT := Color(0.95, 0.90, 0.78, 0.95)
 const WOOD_BORDER := Color(0.32, 0.20, 0.10, 1.0)
@@ -43,6 +44,7 @@ var _tug_marker: ColorRect
 var _hero_btn: Button
 var _mode_btn: Button
 var _cam_btn: Button
+var _quality_btn: Button
 var _mute_btn: Button
 
 var _avatar_rect: TextureRect
@@ -339,6 +341,10 @@ func _build_top_bar(root: Control) -> void:
 	_cam_btn = _make_hud_btn("视角: 2.5D全景")
 	_cam_btn.pressed.connect(func() -> void: camera_toggle_requested.emit())
 	toolbar2.add_child(_cam_btn)
+
+	_quality_btn = _make_hud_btn("画质: 中 (Q)")
+	_quality_btn.pressed.connect(func() -> void: quality_cycle_requested.emit())
+	toolbar2.add_child(_quality_btn)
 
 	var touch_btn := _make_hud_btn("触控 (T)")
 	touch_btn.pressed.connect(func() -> void:
@@ -1307,6 +1313,13 @@ func set_camera_mode_label(mode_label: String) -> void:
 
 func set_mute_label(muted: bool) -> void:
 	_mute_btn.text = "音效: 关" if muted else "音效: 开"
+
+
+func set_quality_label(quality_label: String) -> void:
+	if _quality_btn != null:
+		_quality_btn.text = "画质: %s (Q)" % quality_label
+	if main_lobby != null:
+		main_lobby.set_quality_label(quality_label)
 
 
 func push_toast(text: String, accent: Color = GOLD) -> void:

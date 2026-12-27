@@ -59,7 +59,7 @@ def make_empty(name, parent=None, godot_pos=(0.0, 0.0, 0.0)):
     return obj
 
 
-def _finalize_mesh(name, bm, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), subsurf=0, smooth=True, bevel=0.0, bevel_segs=2):
+def _finalize_mesh(name, bm, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), subsurf=0, smooth=True, bevel=0.0, bevel_segs=1):
     mesh = bpy.data.meshes.new(name)
     bm.normal_update()
     bm.to_mesh(mesh)
@@ -79,22 +79,20 @@ def _finalize_mesh(name, bm, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), subsur
     if bevel > 0.0:
         mod = obj.modifiers.new(name="Bevel", type="BEVEL")
         mod.width = bevel
-        mod.segments = bevel_segs
+        mod.segments = min(1, int(bevel_segs))
         mod.limit_method = "ANGLE"
 
-    if subsurf > 0:
-        mod = obj.modifiers.new(name="Subsurf", type="SUBSURF")
-        mod.levels = subsurf
-        mod.render_levels = subsurf
-
+    # Skip heavy Catmull-Clark subsurf for lean real-time WebGL2 geometry;
+    # smooth vertex normals + toon shading keep silhouettes crisp at 1/4 poly budget.
     return obj
 
 
-def create_loft_tube(name, stations, mat, parent=None, segs=14, subsurf=1, cap_ends=True, twist_rad=0.0):
+def create_loft_tube(name, stations, mat, parent=None, segs=10, subsurf=0, cap_ends=True, twist_rad=0.0):
     """Loft a smooth organic tube through stations: [(godot_xyz, r_up, r_side), ...].
     Tangent frames are computed cleanly along the 3D curve so horses, necks, tails,
     antlers, horns, and muscular legs are truly contoured rather than stiff cylinders.
     """
+    segs = min(12, max(6, int(segs)))
     bm = bmesh.new()
     pts = [g2b(*s[0]) for s in stations]
     rings = []
@@ -143,14 +141,15 @@ def create_loft_tube(name, stations, mat, parent=None, segs=14, subsurf=1, cap_e
             bm.faces.new((c1, rings[-1][si], rings[-1][sn]))
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return _finalize_mesh(name, bm, mat, parent=parent, subsurf=subsurf, smooth=True)
+    return _finalize_mesh(name, bm, mat, parent=parent, subsurf=0, smooth=True)
 
 
-def create_lathe(name, profile_ry, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), axis="Y", segs=18, subsurf=0, rot_deg_godot=(0.0, 0.0, 0.0)):
+def create_lathe(name, profile_ry, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), axis="Y", segs=12, subsurf=0, rot_deg_godot=(0.0, 0.0, 0.0)):
     """Revolve [(radius, along_axis_pos), ...] into a crisp lathed solid.
     axis='Y' revolves around Godot +Y (Blender +Z).
     axis='X' revolves around Godot +X (Blender +X) for horizontal lances/weapons!
     """
+    segs = min(14, max(6, int(segs)))
     bm = bmesh.new()
     rings = []
     for r, h in profile_ry:
@@ -180,7 +179,7 @@ def create_lathe(name, profile_ry, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), 
         bm.faces.new(rings[-1])
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = _finalize_mesh(name, bm, mat, parent=parent, godot_pos=godot_pos, subsurf=subsurf, smooth=True)
+    obj = _finalize_mesh(name, bm, mat, parent=parent, godot_pos=godot_pos, subsurf=0, smooth=True)
     if rot_deg_godot != (0.0, 0.0, 0.0):
         # Convert Godot euler (rx, ry, rz) to Blender (rx, -rz, ry)
         gx, gy, gz = rot_deg_godot
@@ -188,20 +187,22 @@ def create_lathe(name, profile_ry, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), 
     return obj
 
 
-def create_beveled_box(name, size_godot, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), rot_deg_godot=(0.0, 0.0, 0.0), bevel=0.02, bevel_segs=2, subsurf=0):
+def create_beveled_box(name, size_godot, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), rot_deg_godot=(0.0, 0.0, 0.0), bevel=0.02, bevel_segs=1, subsurf=0):
     bm = bmesh.new()
     sx, sy, sz = size_godot
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=Vector((sx, sz, sy)), verts=bm.verts)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = _finalize_mesh(name, bm, mat, parent=parent, godot_pos=godot_pos, bevel=bevel, bevel_segs=bevel_segs, subsurf=subsurf, smooth=True)
+    obj = _finalize_mesh(name, bm, mat, parent=parent, godot_pos=godot_pos, bevel=bevel, bevel_segs=1, subsurf=0, smooth=True)
     if rot_deg_godot != (0.0, 0.0, 0.0):
         gx, gy, gz = rot_deg_godot
         obj.rotation_euler = (math.radians(gx), math.radians(-gz), math.radians(gy))
     return obj
 
 
-def create_sphere(name, radius, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), scale_godot=(1.0, 1.0, 1.0), segs=16, rings=10):
+def create_sphere(name, radius, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), scale_godot=(1.0, 1.0, 1.0), segs=12, rings=7):
+    segs = min(12, max(6, int(segs)))
+    rings = min(7, max(4, int(rings)))
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=rings, radius=radius)
     sx, sy, sz = scale_godot
@@ -213,7 +214,7 @@ def create_sphere(name, radius, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), sca
 def create_draped_cape(name, width, length, mat, parent=None, godot_pos=(0.0, 0.0, 0.0), sweep_back=0.22):
     """Build a pleated, gently sweeping medieval cloak/cape with real cloth thickness."""
     bm = bmesh.new()
-    cols, rows = 9, 7
+    cols, rows = 7, 5
     grid = []
     for r in range(rows):
         v = r / float(rows - 1)
@@ -235,7 +236,7 @@ def create_draped_cape(name, width, length, mat, parent=None, godot_pos=(0.0, 0.
             bm.faces.new((grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], grid[r + 1][c]))
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = _finalize_mesh(name, bm, mat, parent=parent, godot_pos=godot_pos, subsurf=1, smooth=True)
+    obj = _finalize_mesh(name, bm, mat, parent=parent, godot_pos=godot_pos, subsurf=0, smooth=True)
     sol = obj.modifiers.new(name="Solidify", type="SOLIDIFY")
     sol.thickness = 0.028
     sol.offset = 0.0
@@ -251,7 +252,7 @@ def create_feathered_wing(name, side, main_mat, tip_mat, parent=None, span=0.95,
         ((-0.24, 0.22, side * span * 0.72), 0.062, 0.045),
         ((-0.44, 0.16, side * span * 1.02), 0.028, 0.025),
     ]
-    create_loft_tube(f"{name}_Arm", arm_stations, main_mat, parent=parent, segs=10, subsurf=1)
+    create_loft_tube(f"{name}_Arm", arm_stations, main_mat, parent=parent, segs=8, subsurf=0)
 
     for fi in range(feather_count):
         t = fi / max(1, feather_count - 1)
@@ -265,7 +266,7 @@ def create_feathered_wing(name, side, main_mat, tip_mat, parent=None, span=0.95,
             ((base_x - f_len * 0.48, base_y - 0.03, base_z + side * f_len * 0.38), 0.022, 0.072),
             ((base_x - f_len * 0.96, base_y - 0.10, base_z + side * f_len * 0.62), 0.010, 0.026),
         ]
-        create_loft_tube(f"{name}_F{fi}", f_st, mat, parent=parent, segs=8, subsurf=0)
+        create_loft_tube(f"{name}_F{fi}", f_st, mat, parent=parent, segs=6, subsurf=0)
 
 
 def create_shield(name, shape, main_mat, rim_mat, parent=None, godot_pos=(0.17, 0.35, -0.38), size=0.30, spikes=False, spike_mat=None):
@@ -274,10 +275,10 @@ def create_shield(name, shape, main_mat, rim_mat, parent=None, godot_pos=(0.17, 
     sh_root.rotation_euler = (0.0, 0.0, math.radians(-18.0))
 
     if shape == "round":
-        create_lathe(f"{name}_Rim", [(size, -0.035), (size, 0.035), (size * 0.85, 0.045)], rim_mat, parent=sh_root, axis="Z", segs=20)
-        create_lathe(f"{name}_Face", [(size * 0.82, -0.02), (size * 0.82, 0.045), (0.04, 0.075)], main_mat, parent=sh_root, axis="Z", segs=20)
+        create_lathe(f"{name}_Rim", [(size, -0.035), (size, 0.035), (size * 0.85, 0.045)], rim_mat, parent=sh_root, axis="Z", segs=14)
+        create_lathe(f"{name}_Face", [(size * 0.82, -0.02), (size * 0.82, 0.045), (0.04, 0.075)], main_mat, parent=sh_root, axis="Z", segs=14)
         if spikes and spike_mat:
-            create_lathe(f"{name}_Boss", [(0.075, 0.05), (0.01, 0.22)], spike_mat, parent=sh_root, axis="Z", segs=10)
+            create_lathe(f"{name}_Boss", [(0.075, 0.05), (0.01, 0.22)], spike_mat, parent=sh_root, axis="Z", segs=8)
     elif shape == "hex":
         create_lathe(f"{name}_Rim", [(size, -0.035), (size, 0.035), (size * 0.86, 0.05)], rim_mat, parent=sh_root, axis="Z", segs=6)
         create_lathe(f"{name}_Face", [(size * 0.80, -0.02), (size * 0.80, 0.055), (0.03, 0.08)], main_mat, parent=sh_root, axis="Z", segs=6)
@@ -286,7 +287,7 @@ def create_shield(name, shape, main_mat, rim_mat, parent=None, godot_pos=(0.17, 
         create_beveled_box(f"{name}_Inlay", (size * 1.18, size * 1.78, 0.098), main_mat, parent=sh_root, bevel=0.015)
         if spikes and spike_mat:
             for ox, oy in [(0.0, 0.0), (0.14, 0.20), (-0.14, 0.20), (0.14, -0.20), (-0.14, -0.20)]:
-                create_lathe(f"{name}_Sp_{ox}_{oy}", [(0.048, 0.04), (0.008, 0.20)], spike_mat, parent=sh_root, godot_pos=(ox, oy, -0.04), axis="Z", segs=8)
+                create_lathe(f"{name}_Sp_{ox}_{oy}", [(0.048, 0.04), (0.008, 0.20)], spike_mat, parent=sh_root, godot_pos=(ox, oy, -0.04), axis="Z", segs=6)
     else:
         # Classic medieval heater / kite shield sculpted via bmesh
         bm = bmesh.new()
@@ -308,13 +309,73 @@ def create_shield(name, shape, main_mat, rim_mat, parent=None, godot_pos=(0.17, 
             j = (i + 1) % n
             bm.faces.new((front_v[i], front_v[j], back_v[j], back_v[i]))
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        _finalize_mesh(f"{name}_Body", bm, main_mat, parent=sh_root, bevel=0.018, bevel_segs=2)
+        _finalize_mesh(f"{name}_Body", bm, main_mat, parent=sh_root, bevel=0.018, bevel_segs=1)
         create_beveled_box(f"{name}_Emblem", (size * 0.44, size * 0.62, 0.105), rim_mat, parent=sh_root, godot_pos=(0.0, 0.06, 0.0), bevel=0.015)
 
     return sh_root
 
 
+def _merge_leaf_meshes_by_parent_and_material():
+    """Apply modifiers and join sibling leaf MESH objects sharing the same (parent, material).
+    Preserves every Empty animation pivot intact while slashing draw calls & GLB size by ~60%.
+    """
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    groups = {}
+    for obj in list(bpy.data.objects):
+        if obj.type != "MESH" or len(obj.children) > 0:
+            continue
+        if not obj.data or len(obj.data.materials) != 1:
+            continue
+        mat = obj.data.materials[0]
+        if mat is None:
+            continue
+        key = (obj.parent.name if obj.parent else "", mat.name)
+        groups.setdefault(key, []).append(obj)
+
+    for (pname, mname), objs in groups.items():
+        if len(objs) < 2:
+            continue
+        parent_obj = objs[0].parent
+        mat = objs[0].data.materials[0]
+        merged_bm = bmesh.new()
+        for o in objs:
+            eval_o = o.evaluated_get(depsgraph)
+            tmp_mesh = eval_o.to_mesh()
+            if tmp_mesh is not None and len(tmp_mesh.vertices) > 0:
+                sub_bm = bmesh.new()
+                sub_bm.from_mesh(tmp_mesh)
+                # Transform vertices into parent's local space using o.matrix_local
+                bmesh.ops.transform(sub_bm, matrix=o.matrix_local, verts=sub_bm.verts)
+                v_map = [merged_bm.verts.new(v.co) for v in sub_bm.verts]
+                for f in sub_bm.faces:
+                    try:
+                        merged_bm.faces.new([v_map[v.index] for v in f.verts])
+                    except ValueError:
+                        pass
+                sub_bm.free()
+            eval_o.to_mesh_clear()
+
+        new_mesh = bpy.data.meshes.new(f"{pname or 'Root'}_{mname}")
+        merged_bm.normal_update()
+        merged_bm.to_mesh(new_mesh)
+        merged_bm.free()
+        new_mesh.polygons.foreach_set("use_smooth", [True] * len(new_mesh.polygons))
+        new_mesh.materials.append(mat)
+
+        new_obj = bpy.data.objects.new(f"{pname or 'Root'}_{mname}", new_mesh)
+        bpy.context.collection.objects.link(new_obj)
+        if parent_obj is not None:
+            new_obj.parent = parent_obj
+
+        for o in objs:
+            old_mesh = o.data
+            bpy.data.objects.remove(o, do_unlink=True)
+            if old_mesh and old_mesh.users == 0:
+                bpy.data.meshes.remove(old_mesh)
+
+
 def export_glb(filepath):
+    _merge_leaf_meshes_by_parent_and_material()
     bpy.ops.export_scene.gltf(
         filepath=filepath,
         export_format="GLB",

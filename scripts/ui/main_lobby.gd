@@ -11,8 +11,10 @@ signal hero_preview_changed(hero_id: String)
 signal meta_changed(toast_msg: String)
 signal lan_host_requested(port: int)
 signal lan_join_requested(host_ip: String, port: int)
+signal ws_join_requested(ws_url: String)
 signal lan_close_requested()
 signal lan_start_requested(mode_id: String, hero_id: String)
+signal quality_cycle_requested()
 
 const PARCHMENT := Color(0.95, 0.90, 0.78, 0.95)
 const PARCHMENT_SOFT := Color(0.98, 0.94, 0.85, 0.96)
@@ -29,6 +31,7 @@ var current_tab: String = "play"
 
 var _rank_lbl: Label
 var _gold_lbl: Label
+var _quality_btn: Button
 var _tab_buttons: Dictionary = {} # tab_id -> Button
 var _body_host: VBoxContainer
 var _lan_status_lbl: Label = null
@@ -60,6 +63,15 @@ func hide_lobby() -> void:
 	visible = false
 
 
+func set_quality_label(txt: String) -> void:
+	if _quality_btn != null:
+		_quality_btn.text = "画质: " + txt
+
+
+func _is_web_env() -> bool:
+	return (net_sync != null and net_sync.is_web_mode()) or OS.has_feature("web")
+
+
 func refresh() -> void:
 	if _rank_lbl == null:
 		return
@@ -67,6 +79,9 @@ func refresh() -> void:
 		var rk := meta.get_rank_info()
 		_rank_lbl.text = "🏆 %s (%d 奖杯)  ·  胜 %d / 场 %d" % [rk["name"], meta.trophies, meta.total_wins, meta.total_matches]
 		_gold_lbl.text = "💰 %d 金币" % meta.gold
+	if _tab_buttons.has("lan"):
+		var lan_btn: Button = _tab_buttons["lan"]
+		lan_btn.text = "🌐 在线联机 (Web)" if _is_web_env() else "🌐 局域网联机"
 	for tid in _tab_buttons.keys():
 		var b: Button = _tab_buttons[tid]
 		var active: bool = (tid == current_tab)
@@ -133,14 +148,14 @@ func _build_shell() -> void:
 	add_child(bg)
 
 	var frame := PanelContainer.new()
-	frame.anchor_left = 0.5
-	frame.anchor_right = 0.5
-	frame.anchor_top = 0.5
-	frame.anchor_bottom = 0.5
-	frame.offset_left = -580
-	frame.offset_right = 580
-	frame.offset_top = -335
-	frame.offset_bottom = 335
+	frame.anchor_left = 0.04
+	frame.anchor_right = 0.96
+	frame.anchor_top = 0.03
+	frame.anchor_bottom = 0.97
+	frame.offset_left = 0
+	frame.offset_right = 0
+	frame.offset_top = 0
+	frame.offset_bottom = 0
 	frame.add_theme_stylebox_override("panel", _box(Color(0.94, 0.88, 0.75, 0.90), GOLD, 3, 18))
 	add_child(frame)
 
@@ -150,13 +165,13 @@ func _build_shell() -> void:
 
 	# 1. Top Header Bar
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 12)
+	top_bar.add_theme_constant_override("separation", 10)
 	root_vb.add_child(top_bar)
 
 	var brand := Label.new()
 	brand.text = "⚔ 骑士冲杀 · 2.5D/3D 皇家锦标赛"
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	brand.add_theme_font_size_override("font_size", 22)
+	brand.add_theme_font_size_override("font_size", 21)
 	brand.add_theme_color_override("font_color", Color(0.42, 0.22, 0.06))
 	top_bar.add_child(brand)
 
@@ -175,7 +190,11 @@ func _build_shell() -> void:
 	_gold_lbl.add_theme_color_override("font_color", Color(0.50, 0.30, 0.02))
 	gold_pill.add_child(_gold_lbl)
 
-	# 2. Navigation Tab Bar (7 Tabs matching original idea9_pinball + LAN)
+	_quality_btn = _btn("画质: 中", false, 12)
+	_quality_btn.pressed.connect(func() -> void: quality_cycle_requested.emit())
+	top_bar.add_child(_quality_btn)
+
+	# 2. Navigation Tab Bar (7 Tabs matching original idea9_pinball + LAN/Web)
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 6)
 	root_vb.add_child(nav)
@@ -186,7 +205,7 @@ func _build_shell() -> void:
 		["stable", "🐎 皇家马厩"],
 		["forge", "⚒ 铁匠铺"],
 		["road", "🏆 荣耀与悬赏"],
-		["lan", "🌐 局域网联机"],
+		["lan", "🌐 在线联机 (Web)" if _is_web_env() else "🌐 局域网联机"],
 	]
 	for t in tabs:
 		var tid: String = t[0]
@@ -804,17 +823,79 @@ func _build_lan_tab() -> void:
 	vb.add_theme_constant_override("separation", 10)
 	panel.add_child(vb)
 
+	var is_web := _is_web_env()
+
 	var hdr := Label.new()
-	hdr.text = "🌐 局域网联机大厅（Godot ENetMultiplayerPeer + 24字节输入帧 + FNV-1a 确定性校验同步）"
+	if is_web:
+		hdr.text = "🌐 浏览器在线联机（WebSocket 客户端 + 24字节输入帧 + FNV-1a 确定性校验）"
+	else:
+		hdr.text = "🌐 局域网联机大厅（Godot ENetMultiplayerPeer + 24字节输入帧 + FNV-1a 确定性校验同步）"
 	hdr.add_theme_font_size_override("font_size", 15)
 	hdr.add_theme_color_override("font_color", INK_DARK)
 	vb.add_child(hdr)
 
 	_lan_status_lbl = Label.new()
 	_lan_status_lbl.text = net_sync.get_status_text() if net_sync != null else "联机模块初始化中..."
+	_lan_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lan_status_lbl.add_theme_font_size_override("font_size", 14)
 	_lan_status_lbl.add_theme_color_override("font_color", Color(0.14, 0.44, 0.22))
 	vb.add_child(_lan_status_lbl)
+
+	if is_web:
+		var notice_box := PanelContainer.new()
+		notice_box.add_theme_stylebox_override("panel", _box(Color(0.99, 0.94, 0.80, 0.96), Color(0.76, 0.48, 0.14), 2, 10))
+		vb.add_child(notice_box)
+		var notice_lbl := Label.new()
+		notice_lbl.text = "ℹ️ 浏览器沙盒安全策略不允许打开 UDP 套接字，因此「局域网 UDP 建房」仅桌面端可用。\n• 浏览器端可直接连接支持 WebSocket（wss://）的联机中继或桌面端房主。\n• 所有 12 种 PvP 人机模式、11 关 PvE 骑士战役与局外养成存档均在浏览器完整可用！"
+		notice_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		notice_lbl.add_theme_font_size_override("font_size", 13)
+		notice_lbl.add_theme_color_override("font_color", Color(0.36, 0.20, 0.06))
+		notice_box.add_child(notice_lbl)
+
+		var ws_row := HBoxContainer.new()
+		ws_row.add_theme_constant_override("separation", 10)
+		vb.add_child(ws_row)
+
+		var ws_lbl := Label.new()
+		ws_lbl.text = "WebSocket 房主地址："
+		ws_lbl.add_theme_color_override("font_color", INK_DARK)
+		ws_row.add_child(ws_lbl)
+
+		var ws_edit := LineEdit.new()
+		ws_edit.text = net_sync.remote_ws_url if net_sync != null else "wss://localhost:24681"
+		ws_edit.placeholder_text = "wss://your-relay.example.com:24681"
+		ws_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ws_edit.custom_minimum_size = Vector2(280, 36)
+		ws_row.add_child(ws_edit)
+
+		var web_btns := HBoxContainer.new()
+		web_btns.add_theme_constant_override("separation", 10)
+		vb.add_child(web_btns)
+
+		var ws_join_b := _btn("🔗 连接 WebSocket 房间", true, 14)
+		ws_join_b.custom_minimum_size = Vector2(220, 44)
+		ws_join_b.pressed.connect(func() -> void:
+			ws_join_requested.emit(ws_edit.text.strip_edges())
+			tick_lan_status()
+		)
+		web_btns.add_child(ws_join_b)
+
+		var ws_close_b := _btn("断开连接", false, 13)
+		ws_close_b.custom_minimum_size = Vector2(120, 44)
+		ws_close_b.pressed.connect(func() -> void:
+			lan_close_requested.emit()
+			tick_lan_status()
+		)
+		web_btns.add_child(ws_close_b)
+
+		var solo_b := _btn("⚔ 返回出战大厅（单机开战）", false, 13)
+		solo_b.custom_minimum_size = Vector2(220, 44)
+		solo_b.pressed.connect(func() -> void:
+			current_tab = "play"
+			refresh()
+		)
+		web_btns.add_child(solo_b)
+		return
 
 	var cfg_row := HBoxContainer.new()
 	cfg_row.add_theme_constant_override("separation", 10)

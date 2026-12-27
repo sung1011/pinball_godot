@@ -54,6 +54,9 @@ func _ready() -> void:
 	hud.refresh_hero_ui(session.player_hero_id)
 	_sync_camera_label()
 	hud.set_mute_label(sfx.muted)
+	apply_quality_level(BattleMaterials.get_quality_level(), false)
+	if DisplayServer.is_touchscreen_available() and hud.meta_modals != null:
+		hud.meta_modals.set_touch_enabled(true)
 
 
 func _spawn_knight_views() -> void:
@@ -79,6 +82,7 @@ func _connect_hud() -> void:
 	hud.mode_selected.connect(_select_mode)
 	hud.mode_toggle_requested.connect(func() -> void: hud.toggle_mode_picker())
 	hud.camera_toggle_requested.connect(_toggle_camera)
+	hud.quality_cycle_requested.connect(cycle_quality_level)
 	hud.restart_requested.connect(_restart_match)
 	hud.lobby_requested.connect(func() -> void: open_lobby("play"))
 	hud.mute_toggled.connect(func() -> void:
@@ -97,8 +101,30 @@ func _connect_hud() -> void:
 		hud.main_lobby.meta_changed.connect(_on_meta_updated)
 		hud.main_lobby.lan_host_requested.connect(_on_lan_host)
 		hud.main_lobby.lan_join_requested.connect(_on_lan_join)
+		hud.main_lobby.ws_join_requested.connect(_on_ws_join)
 		hud.main_lobby.lan_close_requested.connect(_on_lan_close)
 		hud.main_lobby.lan_start_requested.connect(start_match_from_lobby)
+		hud.main_lobby.quality_cycle_requested.connect(cycle_quality_level)
+
+
+func apply_quality_level(level: int, notify: bool = true) -> void:
+	var lv := clampi(level, BattleMaterials.QUALITY_LOW, BattleMaterials.QUALITY_HIGH)
+	BattleMaterials.set_quality_level(lv)
+	if arena != null:
+		arena.apply_quality(lv)
+	if knights_root != null:
+		BattleMaterials.apply_quality_to_subtree(knights_root, lv)
+	var lbl := BattleMaterials.get_quality_label(lv)
+	if hud != null:
+		hud.set_quality_label(lbl)
+		if notify:
+			hud.push_toast("画质档位已切换为：%s" % lbl, BattleHud.GOLD)
+
+
+func cycle_quality_level() -> void:
+	var cur := BattleMaterials.get_quality_level()
+	var nxt := (cur + 1) % 3
+	apply_quality_level(nxt, true)
 
 
 func open_lobby(tab: String = "play") -> void:
@@ -139,6 +165,8 @@ func _on_lan_host(port: int) -> void:
 	var err := net_sync.host_lan_server(port)
 	if err == OK:
 		hud.push_toast("🌐 局域网房间已创建（端口 %d）！" % port, BattleHud.GOLD)
+	elif err == ERR_UNAVAILABLE:
+		hud.push_toast("浏览器环境不支持 UDP 局域网建房，请改用 WebSocket 或桌面版", BattleHud.RED_COL)
 	else:
 		hud.push_toast("创建局域网房间失败（错误码 %d）" % int(err), BattleHud.RED_COL)
 
@@ -148,13 +176,25 @@ func _on_lan_join(host_ip: String, port: int) -> void:
 	var err := net_sync.join_lan_server(target_ip, port)
 	if err == OK:
 		hud.push_toast("🔗 正在连接局域网房主 %s:%d ..." % [target_ip, port], BattleHud.GOLD)
+	elif err == ERR_UNAVAILABLE:
+		hud.push_toast("浏览器环境不支持 UDP 局域网直连，请改用 WebSocket (wss://)", BattleHud.RED_COL)
 	else:
 		hud.push_toast("连接房主失败（错误码 %d）" % int(err), BattleHud.RED_COL)
 
 
+func _on_ws_join(ws_url: String) -> void:
+	var err := net_sync.join_ws_server(ws_url)
+	if err == OK:
+		hud.push_toast("🔗 正在连接 WebSocket 房主 %s ..." % ws_url, BattleHud.GOLD)
+	elif err == ERR_INVALID_PARAMETER:
+		hud.push_toast("WebSocket 地址需以 ws:// 或 wss:// 开头", BattleHud.RED_COL)
+	else:
+		hud.push_toast("WebSocket 连接失败（错误码 %d）" % int(err), BattleHud.RED_COL)
+
+
 func _on_lan_close() -> void:
 	net_sync.close()
-	hud.push_toast("已关闭局域网联机连接，切回单机模式", BattleHud.PARCHMENT)
+	hud.push_toast("已关闭联机连接，切回单机模式", BattleHud.PARCHMENT)
 
 
 func _select_hero(hero_id: String) -> void:
@@ -292,6 +332,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if key_ev.keycode == KEY_V:
 			_toggle_camera()
+			return
+		if key_ev.keycode == KEY_Q:
+			cycle_quality_level()
 			return
 		if key_ev.keycode == KEY_H or key_ev.keycode == KEY_F1:
 			hud.toggle_help()

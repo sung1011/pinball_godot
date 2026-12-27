@@ -482,12 +482,17 @@ func toggle_meta_modal(hero_id: String = "") -> void:
 		_rebuild_meta_content()
 
 
-func toggle_touch_joystick() -> bool:
-	touch_enabled = not touch_enabled
-	_joy_base.visible = touch_enabled
+func set_touch_enabled(enabled: bool) -> void:
+	touch_enabled = enabled
+	if _joy_base != null:
+		_joy_base.visible = touch_enabled
 	if not touch_enabled:
 		touch_aim_active = false
 		_joy_dragging = false
+
+
+func toggle_touch_joystick() -> bool:
+	set_touch_enabled(not touch_enabled)
 	return touch_enabled
 
 
